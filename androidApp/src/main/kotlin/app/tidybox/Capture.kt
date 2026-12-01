@@ -1,6 +1,7 @@
 package app.tidybox
 
 import app.tidybox.db.TidyBoxDb
+import app.tidybox.engine.Categorized
 import app.tidybox.engine.CategoryReason
 import app.tidybox.engine.RulePack
 import app.tidybox.engine.Transaction
@@ -38,17 +39,18 @@ internal data class CapturedTransaction(
 }
 
 internal data class CaptureDraft(
-    val type: TxType = TxType.PURCHASE,
+    val type: TxType? = TxType.PURCHASE,
     val amount: String = "",
     val currency: String = "",
     val merchant: String = "",
     val payment: PaymentMethod? = null,
 ) {
     fun reviewed(locale: Locale): CapturedTransaction? {
+        val direction = type ?: return null
         val code = currencyCode(currency) ?: return null
         val number = readAmount(amount, locale) ?: return null
         if (number.stripTrailingZeros().scale() > currencyFractionDigits(code)) return null
-        return CapturedTransaction(type, number.toDouble(), code, merchant.trim().ifEmpty { null }, payment)
+        return CapturedTransaction(direction, number.toDouble(), code, merchant.trim().ifEmpty { null }, payment)
     }
 }
 
@@ -74,29 +76,44 @@ private fun readAmount(text: String, locale: Locale): BigDecimal? {
     return normalized.toBigDecimalOrNull()?.takeIf { it.signum() > 0 && it.toDouble().isFinite() }
 }
 
-private val EXPENSE_WORDS = Regex("^(?:i )?(?:spent|paid|bought|دفعت|صرفت|اشتريت)\\s+", RegexOption.IGNORE_CASE)
-private val INCOME_WORDS = Regex("^(?:i )?(?:received|earned|got paid|استلمت|تلقيت|قبضت)\\s+", RegexOption.IGNORE_CASE)
-private val NUMBER = Regex("^([\\p{Nd}]+(?:[.,٫][\\p{Nd}]+)?)(?=\\s|$)")
-private val ISO_TOKEN = Regex("^([a-z]{3})(?:\\s+|$)", RegexOption.IGNORE_CASE)
+private val EXPENSE_WORDS = Regex(
+    "^(?:i |j['’]ai )?(?:spent|paid|bought|payé|dépensé|acheté|دفعت|صرفت|اشتريت|خلصت|شريت)[\\u064B-\\u0652]*\\s+",
+    RegexOption.IGNORE_CASE,
+)
+private val INCOME_WORDS = Regex(
+    "^(?:i |j['’]ai )?(?:received|earned|got paid|reçu|gagné|استلمت|تلقيت|قبضت|تحصلت على)[\\u064B-\\u0652]*\\s+",
+    RegexOption.IGNORE_CASE,
+)
+private const val SPOKEN_NUMBER = "[\\p{Nd}]+(?:[.,٫][\\p{Nd}]+)?"
+private val NUMBER = Regex("^$SPOKEN_NUMBER(?=\\s|[€$،]|$)")
+private val NUMBER_ANYWHERE = Regex("(?<![\\p{L}\\p{Nd}.,٫])$SPOKEN_NUMBER(?![\\p{L}\\p{Nd}.,٫])")
+private val ISO_TOKEN = Regex("^([a-z]{3})(?=\\s|[,،]|$)", RegexOption.IGNORE_CASE)
+private val CURRENCY_BEFORE_NUMBER = Regex("(?:^|\\s)[a-z]{3}$|[€$]$", RegexOption.IGNORE_CASE)
 private val DOLLAR_CODES = setOf("USD", "CAD", "AUD", "NZD", "SGD", "HKD", "TWD", "MXN", "ARS", "CLP", "COP", "UYU")
 private val DINAR_CODES = setOf("TND", "DZD", "LYD", "BHD", "IQD", "JOD", "KWD", "RSD")
 private val DOLLARS = Regex("^dollars?\\b|^دولار(?=\\s|$)", RegexOption.IGNORE_CASE)
-private val DINARS = Regex("^dinars?\\b|^دينار(?=\\s|$)", RegexOption.IGNORE_CASE)
+private val DINARS = Regex("^dinars?\\b|^دينار[ًا]*(?=\\s|[,،]|$)", RegexOption.IGNORE_CASE)
 private val CURRENCIES = listOf(
     Regex("^us dollars?\\b|^دولار [أا]مريكي(?=\\s|$)", RegexOption.IGNORE_CASE) to "USD",
     Regex("^euros?\\b|^يورو(?=\\s|$)", RegexOption.IGNORE_CASE) to "EUR",
-    Regex("^tunisian dinars?\\b|^دينار تونسي(?=\\s|$)", RegexOption.IGNORE_CASE) to "TND",
+    Regex("^(?:tunisian dinars?|dinars? tunisiens?)\\b|^دينار[ًا]* تونسي[ًا]*(?=\\s|[,،]|$)", RegexOption.IGNORE_CASE) to "TND",
     Regex("^saudi riyals?\\b|^ريال سعودي(?=\\s|$)", RegexOption.IGNORE_CASE) to "SAR",
     Regex("^egyptian pounds?\\b|^جنيه مصري(?=\\s|$)", RegexOption.IGNORE_CASE) to "EGP",
 )
 private val PAYMENT_WORDS = mapOf(
-    PaymentMethod.CASH to "(?:in cash|with cash|نقد[اً]*|كاش)",
-    PaymentMethod.CREDIT_CARD to "(?:(?:by |with (?:a |my )?|on (?:a |my )?)credit card|ببطاقة ائتمان)",
-    PaymentMethod.DEBIT_CARD to "(?:(?:by |with (?:a |my )?|on (?:a |my )?)debit card|ببطاقة خصم)",
-    PaymentMethod.TRANSFER to "(?:by (?:bank )?transfer|بتحويل(?: بنكي)?)",
-).mapValues { (_, words) -> Regex("(?:^|\\s)$words$", RegexOption.IGNORE_CASE) }
-private val MERCHANT_PREFIX = Regex("^(?:at|from|to|for|on|في|من|إلى|الى|عند)\\s+", RegexOption.IGNORE_CASE)
-private val SECOND_AMOUNT = Regex("(?:\\band\\b|\\bor\\b|(?:^|\\s)و)\\s*[\\p{Nd}]", RegexOption.IGNORE_CASE)
+    PaymentMethod.CASH to "(?:in cash|with cash|en espèces|en liquide|نقد[اً]*|نقدي[اً]*|كاش|بالكاش)",
+    PaymentMethod.CREDIT_CARD to "(?:(?:by |with (?:a |my )?|on (?:a |my )?)credit card|par carte de crédit|ببطاقة ائتمان)",
+    PaymentMethod.DEBIT_CARD to "(?:(?:by |with (?:a |my )?|on (?:a |my )?)debit card|par carte de débit|ببطاقة خصم)",
+    PaymentMethod.TRANSFER to "(?:by (?:bank )?transfer|par virement(?: bancaire)?|بتحويل(?: بنكي)?)",
+).mapValues { (_, words) -> Regex("(?:^|[\\s,،]+)$words$", RegexOption.IGNORE_CASE) }
+private val MERCHANT_PREFIX = Regex("^(?:at|from|to|for|on|chez|pour|de|à|au|aux|في|من|إلى|الى|عند)\\s+", RegexOption.IGNORE_CASE)
+private val MERCHANT_FIRST_AMOUNT = Regex(
+    "\\s+(?:for\\s+|pour\\s+|بـ?\\s*)(?=[\\p{Nd}€$]|[a-z]{3} +[\\p{Nd}])",
+    RegexOption.IGNORE_CASE,
+)
+private val SECOND_AMOUNT = Regex("(?:\\b(?:and|or|et|ou)\\b|(?:^|\\s)و)\\s*[\\p{Nd}€$]", RegexOption.IGNORE_CASE)
+private val SPEECH_SPACES = Regex("[\\s\\p{Zs}]+")
+private val BIDI_CONTROLS = Regex("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
 
 private fun spokenCurrency(text: String, default: String): Pair<String, Int>? {
     when (text.firstOrNull()) {
@@ -115,31 +132,63 @@ private fun spokenCurrency(text: String, default: String): Pair<String, Int>? {
     return null
 }
 
+/** Recognize one explicitly priced amount in an unfamiliar sentence. Direction still needs review. */
+private fun draftFromPrice(text: String, locale: Locale, draft: CaptureDraft): CaptureDraft {
+    val number = NUMBER_ANYWHERE.findAll(text).singleOrNull() ?: return draft
+    val amount = readAmount(number.value, locale) ?: return draft
+    val after = text.substring(number.range.last + 1).trimStart()
+    val before = text.substring(0, number.range.first).trimEnd()
+    val leadingCurrency = CURRENCY_BEFORE_NUMBER.find(before)?.value?.trim()
+    val currency = spokenCurrency(after, "") ?: leadingCurrency?.let { spokenCurrency(it, "") } ?: return draft
+    return draft.copy(amount = amount.stripTrailingZeros().toPlainString(), currency = currency.first)
+}
+
 /** Proposes fields for one spoken transaction. The user confirms the draft before any write. */
 internal fun draftFromTranscript(transcript: String, locale: Locale, defaultCurrency: String): CaptureDraft {
-    val text = transcript.trim().trimEnd('.', '!', '؟', '?').replace(Regex("\\s+"), " ")
+    val text = SPEECH_SPACES.replace(BIDI_CONTROLS.replace(transcript, ""), " ").trim().trimEnd('.', '!', '؟', '?')
     val income = INCOME_WORDS.find(text)
-    val direction = income ?: EXPENSE_WORDS.find(text)
-    val type = if (income != null) TxType.DEPOSIT else TxType.PURCHASE
-    val draft = CaptureDraft(type = type, currency = defaultCurrency)
-    val phrase = direction?.let { text.substring(it.range.last + 1) } ?: text
-    val currencyFirst = spokenCurrency(phrase, defaultCurrency)
-    val value = phrase.drop(currencyFirst?.second ?: 0).trimStart()
-    val number = NUMBER.find(value) ?: return draft
+    val expense = EXPENSE_WORDS.find(text)
+    val direction = income ?: expense
+    val draft = CaptureDraft(type = when {
+        income != null -> TxType.DEPOSIT
+        expense != null -> TxType.PURCHASE
+        else -> null
+    }, currency = defaultCurrency)
+    if (direction == null) return draftFromPrice(text, locale, draft)
+    val phrase = text.substring(direction.range.last + 1)
+
+    val directCurrency = spokenCurrency(phrase, defaultCurrency)
+    val directValue = phrase.drop(directCurrency?.second ?: 0).trimStart()
+    val directNumber = NUMBER.find(directValue)
+    val merchantFirst = if (directNumber == null) MERCHANT_FIRST_AMOUNT.find(phrase) else null
+    val amountPhrase = merchantFirst?.let { phrase.substring(it.range.last + 1) } ?: phrase
+    val currencyFirst = if (merchantFirst == null) directCurrency else spokenCurrency(amountPhrase, defaultCurrency)
+    val value = if (merchantFirst == null) directValue else amountPhrase.drop(currencyFirst?.second ?: 0).trimStart()
+    val number = directNumber ?: NUMBER.find(value) ?: return draft
     val amount = readAmount(number.value, locale) ?: return draft
     val rest = value.substring(number.range.last + 1).trimStart()
     val currencyLast = if (currencyFirst == null) spokenCurrency(rest, defaultCurrency) else null
-    val details = rest.drop(currencyLast?.second ?: 0).trimStart()
+    val details = rest.drop(currencyLast?.second ?: 0).trimStart(' ', ',', '،')
     val payment = PAYMENT_WORDS.entries.firstOrNull { (_, pattern) -> pattern.containsMatchIn(details) }
     val withoutPayment = payment?.value?.replace(details, "")?.trimEnd() ?: details
+    if (SECOND_AMOUNT.containsMatchIn(phrase)) return draft
     val merchantPrefix = MERCHANT_PREFIX.find(withoutPayment)
-    if (withoutPayment.isNotEmpty() && (merchantPrefix == null || SECOND_AMOUNT.containsMatchIn(withoutPayment))) return draft
-    val merchant = merchantPrefix?.let { withoutPayment.substring(it.range.last + 1) }.orEmpty()
-    return CaptureDraft(
-        type, amount.stripTrailingZeros().toPlainString(),
-        currencyFirst?.first ?: currencyLast?.first ?: defaultCurrency, merchant, payment?.key,
+    if (withoutPayment.isNotEmpty() && (merchantPrefix == null || merchantFirst != null)) return draft
+    val merchant = if (merchantFirst != null) {
+        phrase.substring(0, merchantFirst.range.first).replaceFirst(MERCHANT_PREFIX, "").trim()
+    } else {
+        merchantPrefix?.let { withoutPayment.substring(it.range.last + 1) }.orEmpty()
+    }
+    return draft.copy(
+        amount = amount.stripTrailingZeros().toPlainString(),
+        currency = currencyFirst?.first ?: currencyLast?.first ?: defaultCurrency,
+        merchant = merchant,
+        payment = payment?.key,
     )
 }
+
+internal fun categorizeCapture(capture: CapturedTransaction, overrides: Map<String, String>, pack: RulePack): Categorized =
+    categorize(Transaction(capture.type, capture.amount, capture.currency, capture.merchant, null, null, null), overrides, pack)
 
 internal fun storeCapture(
     db: TidyBoxDb,
@@ -158,8 +207,7 @@ internal fun storeCapture(
 
     val merchantKey = normalizeMerchant(capture.merchant).ifEmpty { null }
     val overrides = q.rules().executeAsList().associate { it.merchant_key to it.category }
-    val tx = Transaction(capture.type, capture.amount, capture.currency, capture.merchant, null, null, null)
-    val category = categorize(tx, overrides, pack)
+    val category = categorizeCapture(capture, overrides, pack)
     q.insertTx(
         row.id, capture.type.name, capture.amount, capture.currency, capture.merchant, merchantKey,
         null, null, categoryOverride ?: category.category,

@@ -187,9 +187,11 @@
         "restaurant",
         "resto",
         "cafe",
+        "café",
         "caffe",
         "coffee",
         "bakery",
+        "boulangerie",
         "kitchen",
         "grill",
         "shawarma",
@@ -205,12 +207,14 @@
         "supermarket",
         "hyper",
         "grocery",
+        "épicerie",
         "mart",
         "super"
       ],
       "Health": [
         "pharm",
-        "pharmacy"
+        "pharmacy",
+        "pharmacie"
       ],
       "Fuel": [
         "petrol",
@@ -242,6 +246,7 @@
     "arabic": {
       "Food": [
         "مطعم",
+        "مقهى",
         "كافيه",
         "كوفي",
         "مخبز",

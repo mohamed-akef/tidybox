@@ -229,6 +229,7 @@ private fun App() {
     var captureCurrency by remember { mutableStateOf<String?>(null) }
     var capturesSaved by remember { mutableIntStateOf(0) }
     val locale = LocalConfiguration.current.locales[0]
+    var speechLanguageTag by rememberSaveable { mutableStateOf(locale.toLanguageTag()) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = it.values.all { v -> v } }
 
     var seen by remember { mutableStateOf(emptyList<String>()) }
@@ -266,7 +267,7 @@ private fun App() {
         TxSheet(t, onDismiss = { picking = null }, onChanged = { reload() })
     }
     captureCurrency?.let { currency ->
-        CaptureSheet(currency, onDismiss = { captureCurrency = null }, onSaved = {
+        CaptureSheet(currency, speechLanguageTag, { speechLanguageTag = it }, onDismiss = { captureCurrency = null }, onSaved = {
             captureCurrency = null
             capturesSaved++
             reload()
