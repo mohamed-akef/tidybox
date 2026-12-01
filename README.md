@@ -1,21 +1,29 @@
 # Tidy Box
 
-A privacy-first inbox for the messages your bank sends you.
+A private financial inbox for bank SMS and the transactions you add yourself.
 
-Tidy Box reads bank SMS on your phone, turns them into transactions, and categorizes your
-spending — **entirely on the device**. No account. No server. No sync. No telemetry.
-Your financial history never leaves your phone, because there is nowhere for it to go.
+Tidy Box turns bank SMS into transactions and lets you speak or type expenses and income,
+including cash and card payments. It organizes them in one inbox **on your phone**.
+No account, server, sync, or telemetry.
+
+### Add a transaction
+
+Tap **Add transaction → Speak transaction** and say something like “I spent 12.50 USD at
+the café in cash.” Check the draft and tap **Save transaction**. Dictation uses the phone’s
+on-device speech service on Android 12 or newer, where the service and your phone’s language
+are supported. You can type into the same form at any time.
+
+Tidy Box stores the reviewed transaction in the encrypted inbox and includes it in encrypted
+exports. Recordings and transcripts are discarded when you close the capture form.
 
 ---
 
-## Status: Android v0.1 built — not yet run on a device
+## Android status
 
 The parsing engine (`shared/`) with the 174-message corpus as its test suite, and an Android
-app that captures allowlisted bank SMS, categorizes them, groups them by month, takes
-corrections, and exports an encrypted backup. English and Arabic. What is *not* built is
-listed per-section in [the design](docs/specs/2026-09-16-design.md) — the short list is
-extraction templates as data, rule-pack download, and iOS.
-The design's central assumption — rules and user corrections, no model — has been
+app that captures allowlisted bank SMS, voice, and typed transactions, categorizes them,
+groups them by month, takes corrections, and exports an encrypted backup. English and Arabic.
+The transaction categorization approach, based on rules and user corrections, has been
 [measured on 174 real messages](docs/spike/RESULT.md): extraction 104/104, categorization
 72% correct / **0% wrong** / 28% abstain on held-out merchants, and an embedding model
 added nothing. Building starts from there.
@@ -49,9 +57,8 @@ checkable rather than promised.
    with no network, no filesystem, and no database dependency — a pure function of
    `(text, sender, rulepack) → result`. It is structurally incapable of phoning home,
    and you can verify that by reading one `build.gradle.kts`.
-3. **The only network call in the app is a download.** Rule packs are fetched from
-   GitHub Releases, signature-verified, and installed. No request body, no identifier,
-   no telemetry — and the whole feature can be switched off.
+3. **The app has no Internet permission.** Rule packs ship with releases and can be
+   loaded from a file. Dictation uses Android’s on-device speech API.
 4. **The local database is encrypted** (SQLCipher, key in the Android Keystore).
 
 ## How it works, in one paragraph

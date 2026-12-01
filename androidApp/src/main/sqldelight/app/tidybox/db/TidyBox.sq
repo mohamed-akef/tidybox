@@ -10,7 +10,8 @@ CREATE TABLE message (
     sender TEXT NOT NULL,
     body TEXT NOT NULL,
     received_at INTEGER NOT NULL,       -- epoch millis, from the SMS itself
-    parsed INTEGER NOT NULL DEFAULT 0
+    parsed INTEGER NOT NULL DEFAULT 0,
+    capture_source TEXT                  -- NULL for bank SMS, otherwise VOICE or MANUAL
 );
 
 CREATE TABLE tx (
@@ -25,7 +26,8 @@ CREATE TABLE tx (
     occurred_at TEXT,                   -- ISO-ish from the message; NULL when the bank gave none
     category TEXT,
     category_reason TEXT NOT NULL,
-    hidden INTEGER NOT NULL DEFAULT 0    -- removed by the user; kept so a re-import cannot bring it back
+    hidden INTEGER NOT NULL DEFAULT 0,   -- removed by the user; kept so a re-import cannot bring it back
+    payment_method TEXT
 );
 
 CREATE TABLE merchant_rule (
@@ -37,7 +39,21 @@ insertMessage:
 INSERT OR IGNORE INTO message(hash, sender, body, received_at) VALUES (?, ?, ?, ?);
 
 allMessages:
-SELECT sender, body, received_at FROM message ORDER BY received_at;
+SELECT sender, body, received_at FROM message WHERE capture_source IS NULL ORDER BY received_at;
+
+insertCapture:
+INSERT OR IGNORE INTO message(hash, sender, body, received_at, parsed, capture_source)
+VALUES (?, '', '', ?, 1, ?);
+
+captureByHash:
+SELECT message.id, tx.id AS tx_id FROM message LEFT JOIN tx ON tx.message_id = message.id
+WHERE message.hash = ? AND message.capture_source IS NOT NULL;
+
+savedCaptures:
+SELECT message.hash, message.received_at, message.capture_source, tx.type, tx.amount, tx.currency,
+    tx.merchant, tx.payment_method, tx.category, tx.category_reason
+FROM tx JOIN message ON message.id = tx.message_id
+WHERE message.capture_source IS NOT NULL AND tx.hidden = 0 ORDER BY message.received_at;
 
 -- Same text from the same sender within ten minutes is the same SMS: the live receiver stores
 -- the network timestamp, the importer the phone's receive time, and they differ by seconds.
@@ -64,19 +80,20 @@ blankBodies:
 UPDATE message SET body = '' WHERE parsed = 1 AND body != '';
 
 insertTx:
-INSERT OR IGNORE INTO tx(message_id, type, amount, currency, merchant, merchant_key, card_last4, occurred_at, category, category_reason)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO tx(message_id, type, amount, currency, merchant, merchant_key, card_last4, occurred_at, category, category_reason, payment_method)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 recentTx:
-SELECT tx.*, message.received_at, message.sender FROM tx JOIN message ON message.id = tx.message_id
+SELECT tx.*, message.received_at, message.sender, message.capture_source FROM tx JOIN message ON message.id = tx.message_id
 WHERE tx.hidden = 0 ORDER BY message.received_at DESC LIMIT 500;
 
 txDetail:
-SELECT tx.*, message.sender, message.body, message.received_at FROM tx JOIN message ON message.id = tx.message_id WHERE tx.id = ?;
+SELECT tx.*, message.sender, message.body, message.received_at, message.capture_source FROM tx JOIN message ON message.id = tx.message_id WHERE tx.id = ?;
 
 -- Distinct merchant names the dictionary does not know, most frequent first. Names only.
 uncategorizedMerchants:
-SELECT merchant, COUNT(*) AS n FROM tx WHERE category IS NULL AND merchant IS NOT NULL AND hidden = 0
+SELECT merchant, COUNT(*) AS n FROM tx JOIN message ON message.id = tx.message_id
+WHERE category IS NULL AND merchant IS NOT NULL AND hidden = 0 AND message.capture_source IS NULL
 GROUP BY merchant_key ORDER BY n DESC LIMIT 200;
 
 setType:

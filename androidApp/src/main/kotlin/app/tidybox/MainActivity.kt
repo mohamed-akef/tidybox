@@ -12,6 +12,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,8 +78,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -97,6 +101,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -124,6 +129,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Currency
 import java.util.Date
 import java.util.Locale
 
@@ -220,6 +226,9 @@ private fun App() {
     var rows by remember { mutableStateOf(emptyList<RecentTx>()) }
     var status by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Long?>(null) }
+    var captureCurrency by remember { mutableStateOf<String?>(null) }
+    var capturesSaved by remember { mutableIntStateOf(0) }
+    val locale = LocalConfiguration.current.locales[0]
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = it.values.all { v -> v } }
 
     var seen by remember { mutableStateOf(emptyList<String>()) }
@@ -256,9 +265,32 @@ private fun App() {
     picking?.let { t ->
         TxSheet(t, onDismiss = { picking = null }, onChanged = { reload() })
     }
+    captureCurrency?.let { currency ->
+        CaptureSheet(currency, onDismiss = { captureCurrency = null }, onSaved = {
+            captureCurrency = null
+            capturesSaved++
+            reload()
+            scope.launch { snackbar.showSnackbar(ctx.getString(R.string.capture_saved)) }
+        })
+    }
 
     BackHandler(enabled = settings) { settings = false }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, floatingActionButton = {
+        if (!settings) {
+            val label = stringResource(R.string.capture_title)
+            ExtendedFloatingActionButton(
+                text = { Text(label) },
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                modifier = Modifier.semantics { contentDescription = label },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                onClick = {
+                    captureCurrency = rows.firstNotNullOfOrNull { currencyCode(it.currency) }
+                        ?: runCatching { Currency.getInstance(locale).currencyCode }.getOrDefault("")
+                },
+            )
+        }
+    }, topBar = {
         TopAppBar(
             title = { Text(stringResource(if (settings) R.string.settings else R.string.app_name), style = MaterialTheme.typography.titleLarge) },
             navigationIcon = { if (settings) IconButton(onClick = { settings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.inbox)) } },
@@ -269,13 +301,19 @@ private fun App() {
         if (settings) Settings(Modifier.padding(pad).padding(horizontal = 20.dp), granted, status, ::import, onReload = ::reload)
         // Pull down = read the whole SMS inbox again and re-run the engine on anything unread.
         else PullToRefreshBox(isRefreshing = refreshing, onRefresh = { if (granted && !refreshing) import(0) }, modifier = Modifier.padding(pad)) {
-            Inbox(Modifier.padding(horizontal = 16.dp), granted, loaded, rows, status, seen, onAsk = { ask.launch(PERMS) }, onPick = { picking = it.id }, onAllow = ::allow)
+            Inbox(Modifier.padding(horizontal = 16.dp), granted, loaded, rows, status, seen, capturesSaved,
+                onAsk = { ask.launch(PERMS) }, onPick = { picking = it.id }, onAllow = ::allow)
         }
     }
 }
 
-private val MONEY: NumberFormat = NumberFormat.getNumberInstance(Locale.getDefault()).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }
-private fun money(v: Double): String = MONEY.format(v)
+private fun money(v: Double, currency: String): String {
+    val digits = maxOf(2, currencyFractionDigits(currency))
+    return NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+        minimumFractionDigits = digits
+        maximumFractionDigits = digits
+    }.format(v)
+}
 private fun whole(v: Double): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(Math.round(v))
 
 private fun RecentTx.day(): LocalDate =
@@ -285,7 +323,7 @@ private fun RecentTx.time(): String = occurred_at?.drop(11)?.take(5)
     ?: Instant.ofEpochMilli(received_at).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
 
 @Composable
-private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: List<RecentTx>, status: String, seen: List<String>, onAsk: () -> Unit, onPick: (RecentTx) -> Unit, onAllow: (String) -> Unit) {
+private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: List<RecentTx>, status: String, seen: List<String>, capturesSaved: Int, onAsk: () -> Unit, onPick: (RecentTx) -> Unit, onAllow: (String) -> Unit) {
     val uncategorized = stringResource(R.string.uncategorized)
     val today = LocalDate.now()
     val dayFmt = DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.getDefault())
@@ -299,15 +337,23 @@ private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: L
     val mainCurrency = txs.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
     // Tap a category chip to see only that category; "" is the uncategorized bucket.
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(capturesSaved) {
+        if (capturesSaved > 0) {
+            monthIdx = 0
+            filter = null
+            listState.scrollToItem(0)
+        }
+    }
     val shown = if (filter == null) txs else txs.filter { (it.category ?: "") == filter }
 
     // Phone-width column centred on tablets and landscape: a ledger reads badly at 1200 dp.
-    LazyColumn(modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
         if (!granted) item {
-            Surface(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+            Surface(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.padding(20.dp)) {
                     Text(stringResource(R.string.privacy_line), style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = onAsk, Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.allow_sms)) }
+                    OutlinedButton(onClick = onAsk, Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.allow_sms)) }
                     Text(stringResource(R.string.android15_note), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -344,7 +390,7 @@ private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: L
                         Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp, bottom = 8.dp)) {
                             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val daySpent = dayTxs.filter { it.type in EXPENSE && it.currency == mainCurrency }.sumOf { it.amount }
-                            if (daySpent > 0) Text("−" + money(daySpent), style = MaterialTheme.typography.labelLarge.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (daySpent > 0 && mainCurrency != null) Text("−" + money(daySpent, mainCurrency), style = MaterialTheme.typography.labelLarge.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         // One surface per day, rows divided inside it: a ledger page, not a stack of cards.
                         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -366,6 +412,7 @@ private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: L
 private fun TxRow(t: RecentTx, uncategorized: String, mainCurrency: String?, onPick: (RecentTx) -> Unit) {
     val name = t.merchant ?: t.type.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     val category = t.category ?: uncategorized
+    val payment = t.payment_method?.let { stringResource(PaymentMethod.valueOf(it).label) }
     val tint = categoryColor(t.category)
     val (sign, color) = when (t.type) {
         in EXPENSE -> "−" to MaterialTheme.colorScheme.error
@@ -381,10 +428,10 @@ private fun TxRow(t: RecentTx, uncategorized: String, mainCurrency: String?, onP
         leadingContent = { Avatar(t.category, name) },
         headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) },
         // No merchant (transfers, top-ups): the sender is the only who-was-it the user gets.
-        supportingContent = { Text(listOfNotNull(category, t.sender.takeIf { t.merchant == null }, t.time()).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
+        supportingContent = { Text(listOfNotNull(category, payment, t.sender.takeIf { t.merchant == null && t.capture_source == null }, t.time()).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
-                Text(sign + money(t.amount), style = MaterialTheme.typography.titleMedium.tabular, color = color)
+                Text(sign + money(t.amount, t.currency), style = MaterialTheme.typography.titleMedium.tabular, color = color)
                 if (t.currency != mainCurrency) Text(t.currency, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -439,12 +486,12 @@ private fun MonthSummary(month: String, txs: List<RecentTx>, main: String, uncat
         // Spent owns the width; Received sits under it. Side by side, the two collided at large font scales.
         Text(stringResource(R.string.spent), Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Bottom) {
-            Text("−${money(spent)}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.displayMedium.tabular.copy(fontSize = 44.sp, lineHeight = 48.sp), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("−${money(spent, main)}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.displayMedium.tabular.copy(fontSize = 44.sp, lineHeight = 48.sp), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(main, Modifier.padding(start = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.received), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("+${money(received)}", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium.tabular, color = MaterialTheme.colorScheme.tertiary)
+            Text("+${money(received, main)}", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium.tabular, color = MaterialTheme.colorScheme.tertiary)
         }
         if (byCat.isNotEmpty()) {
             // The tidy box: spend as one bar, each category a segment in proportion.
@@ -512,7 +559,7 @@ private fun TxSheet(txId: Long, onDismiss: () -> Unit, onChanged: () -> Unit) {
                     Text(listOfNotNull(d.occurred_at, d.card_last4?.let { "•••• $it" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }
                 Text(
-                    (if (isExpense) "−" else if (isIncome) "+" else "") + money(d.amount) + " " + d.currency,
+                    (if (isExpense) "−" else if (isIncome) "+" else "") + money(d.amount, d.currency) + " " + d.currency,
                     style = MaterialTheme.typography.titleMedium,
                     color = if (isExpense) MaterialTheme.colorScheme.error else if (isIncome) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                 )
@@ -535,13 +582,25 @@ private fun TxSheet(txId: Long, onDismiss: () -> Unit, onChanged: () -> Unit) {
                 )
             }
 
-            Text(stringResource(R.string.original_message), Modifier.padding(top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge)
-            Text(stringResource(R.string.from_sender, d.sender), style = MaterialTheme.typography.bodySmall)
-            Surface(Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                Text(d.body.ifEmpty { stringResource(R.string.message_not_kept) }, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+            if (d.capture_source == null) {
+                Text(stringResource(R.string.original_message), Modifier.padding(top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.from_sender, d.sender), style = MaterialTheme.typography.bodySmall)
+                Surface(Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Text(d.body.ifEmpty { stringResource(R.string.message_not_kept) }, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                val source = stringResource(if (d.capture_source == CaptureSource.VOICE.name) R.string.capture_source_voice else R.string.capture_source_manual)
+                val payment = d.payment_method?.let { stringResource(PaymentMethod.valueOf(it).label) }
+                Text(listOfNotNull(source, payment).joinToString(" · "), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodySmall)
             }
 
-            TextButton(onClick = { edit { it.tidyBoxQueries.setHidden(1, d.id) }; onDismiss() }, Modifier.padding(top = 16.dp)) {
+            TextButton(onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { Db.get(ctx).tidyBoxQueries.setHidden(1, d.id) }
+                    onChanged()
+                    onDismiss()
+                }
+            }, Modifier.padding(top = 16.dp)) {
                 Text(stringResource(R.string.remove_transaction), color = MaterialTheme.colorScheme.error)
             }
         }
@@ -574,13 +633,19 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
     fun allow(id: String) { Senders.set(ctx, Senders.get(ctx) + id); senders = Senders.get(ctx).sorted(); seen = seen?.minus(id) }
     var passphrase by remember { mutableStateOf("") }
     var backupStatus by remember { mutableStateOf("") }
+    var keepRaw by remember { mutableStateOf(KeepRaw.get(ctx)) }
     val now = System.currentTimeMillis()
     val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
+        val includeRaw = keepRaw
         scope.launch {
             withContext(Dispatchers.IO) {
                 val pw = passphrase.toCharArray()
-                try { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(exportEncrypted(Db.get(ctx), pw)) } }
+                try {
+                    ctx.contentResolver.openOutputStream(uri)!!.use {
+                        it.write(exportEncrypted(Db.get(ctx), pw, includeRaw && KeepRaw.get(ctx)))
+                    }
+                }
                 finally { pw.fill('\u0000') }
             }
             backupStatus = ctx.getString(R.string.exported)
@@ -588,14 +653,15 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
     }
     val importFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
+        val retainRaw = keepRaw
         scope.launch {
             backupStatus = runCatching {
                 withContext(Dispatchers.IO) {
                     val blob = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                     val pw = passphrase.toCharArray()
-                    try { importEncrypted(Db.get(ctx), Senders.get(ctx), RulePacks.current(ctx), KeepRaw.get(ctx), blob, pw) } finally { pw.fill('\u0000') }
+                    try { importEncrypted(Db.get(ctx), Senders.get(ctx), RulePacks.current(ctx), retainRaw && KeepRaw.get(ctx), blob, pw) } finally { pw.fill('\u0000') }
                 }
-            }.map { (m, r) -> ctx.getString(R.string.imported_backup, m, r) }.getOrElse { ctx.getString(R.string.import_failed) }
+            }.map { ctx.getString(R.string.imported_backup, it.messages, it.corrections, it.captures) }.getOrElse { ctx.getString(R.string.import_failed) }
             onReload()
         }
     }
@@ -614,7 +680,6 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
             onReload()
         }
     }
-    var keepRaw by remember { mutableStateOf(KeepRaw.get(ctx)) }
     Column(modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp).imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         Section(stringResource(R.string.senders_title))
         Text(stringResource(R.string.senders_help), style = MaterialTheme.typography.bodySmall)
@@ -679,12 +744,11 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
         OutlinedTextField(passphrase, { passphrase = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.passphrase)) }, singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
         Row {
-            // Export is only meaningful while raw bodies exist — see Export.kt.
-            TextButton(enabled = passphrase.length >= 8 && keepRaw, onClick = { exportTo.launch("tidybox-backup.tdb") }) { Text(stringResource(R.string.export)) }
+            TextButton(enabled = passphrase.length >= 8, onClick = { exportTo.launch("tidybox-backup.tdb") }) { Text(stringResource(R.string.export)) }
             TextButton(enabled = passphrase.length >= 8, onClick = { importFrom.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_file)) }
             Text(backupStatus, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
         }
-        if (!keepRaw) Text(stringResource(R.string.backup_needs_raw), style = MaterialTheme.typography.bodySmall)
+        if (!keepRaw) Text(stringResource(R.string.backup_without_raw), style = MaterialTheme.typography.bodySmall)
 
         Section(stringResource(R.string.rulepack_title))
         Text(stringResource(R.string.rulepack_help), style = MaterialTheme.typography.bodySmall)

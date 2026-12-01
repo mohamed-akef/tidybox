@@ -209,7 +209,7 @@ fun parsePending(db: TidyBoxDb, pack: RulePack, keepRaw: Boolean): Int {
                     m.id, tx.type.name, tx.amount, tx.currency, tx.merchant, tx.merchant?.let(::normalizeMerchant), tx.cardLast4,
                     // A bank date after the SMS arrived is a misread (d/m/yy vs yy/m/d); fall back to received_at.
                     tx.occurredAt?.takeIf { plausible(it, m.received_at) }?.let { "%04d-%02d-%02d %02d:%02d".format(it.year, it.month, it.day, it.hour, it.minute) },
-                    c.category, c.reason.name,
+                    c.category, c.reason.name, null,
                 )
                 found++
             }
