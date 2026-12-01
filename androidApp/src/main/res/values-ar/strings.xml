@@ -75,6 +75,8 @@
     <string name="capture_amount">المبلغ</string>
     <string name="capture_currency">رمز العملة</string>
     <string name="capture_merchant">التاجر أو الوصف</string>
+    <string name="capture_category">الفئة · %1$s</string>
+    <string name="capture_auto_category">استخدام الفئة المقترحة · %1$s</string>
     <string name="capture_payment">طريقة الدفع</string>
     <string name="capture_save">حفظ المعاملة</string>
     <string name="capture_saved">تم حفظ المعاملة</string>
@@ -90,10 +92,13 @@
     <string name="speech_done">انتهيت من الكلام</string>
     <string name="speech_processing">جارٍ تحويل الكلام إلى نص…</string>
     <string name="speech_listening">جارٍ الاستماع على هذا الجهاز…</string>
-    <string name="speech_example">جرّب «دفعت ١٢٫٥ دينار تونسي في المقهى نقدًا».</string>
+    <string name="speech_language">لغة التحدث · %1$s</string>
+    <string name="speech_example">جرّب «%1$s».</string>
+    <string name="speech_describe">اذكر معاملة واحدة ووضّح إن كنت قد دفعت المبلغ أو استلمته.</string>
+    <string name="speech_review_needed">راجع النص وأكمل اتجاه المعاملة والمبلغ والعملة قبل الحفظ.</string>
     <string name="speech_unavailable">التعرّف على الكلام دون اتصال غير متاح على هذا الجهاز. يمكنك كتابة المعاملة أدناه.</string>
     <string name="speech_permission">اسمح بالوصول إلى الميكروفون لإضافة معاملة بالصوت.</string>
-    <string name="speech_language_unavailable">التعرّف على الكلام دون اتصال غير متاح بلغة هاتفك. يمكنك كتابة المعاملة أدناه.</string>
+    <string name="speech_language_unavailable">التعرّف على الكلام دون اتصال غير متاح للغة المحددة. اختر لغة أخرى أو اكتب المعاملة أدناه.</string>
     <string name="speech_no_match">لم يتم التعرّف على الكلام. حاول مجددًا أو اكتب المعاملة أدناه.</string>
     <string name="speech_failed">تعذّر تحويل الكلام إلى نص على هذا الجهاز. حاول مجددًا أو اكتب المعاملة أدناه.</string>
 </resources>

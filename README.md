@@ -8,10 +8,12 @@ No account, server, sync, or telemetry.
 
 ### Add a transaction
 
-Tap **Add transaction → Speak transaction** and say something like “I spent 12.50 USD at
-the café in cash.” Check the draft and tap **Save transaction**. Dictation uses the phone’s
-on-device speech service on Android 12 or newer, where the service and your phone’s language
-are supported. You can type into the same form at any time.
+Choose a **Speech language** under **Add transaction**, then tap **Speak transaction** and
+say something like “I spent 12.50 USD at the café in cash.” Check the amount, direction,
+and suggested category before saving. Tidy Box understands common transaction phrases in
+English, Arabic, and French. For other wording, it can suggest an amount with an explicit
+currency and let you fill in the rest. Dictation uses Android 12 or newer and requires
+on-device recognition for the selected language. You can type into the same form at any time.
 
 Tidy Box stores the reviewed transaction in the encrypted inbox and includes it in encrypted
 exports. Recordings and transcripts are discarded when you close the capture form.

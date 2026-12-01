@@ -11,6 +11,7 @@ private val TYPE_CATEGORY = mapOf(
     TxType.SALARY to "Income", TxType.DEPOSIT to "Income",
     TxType.ATM_OUT to "Cash", TxType.GOV to "Government", TxType.INVESTMENT to "Finance",
 )
+private val MERCHANT_WORD = Regex("[\\p{L}\\p{Nd}]+")
 
 /**
  * Every category the engine can emit with [pack] loaded, plus "Other" for the user's catch-all.
@@ -50,6 +51,10 @@ fun categorize(tx: Transaction, overrides: Map<String, String> = emptyMap(), pac
     }
 
     for (tok in tokens) pack.latinTokens[tok]?.let { return Categorized(it, CategoryReason.KEYWORD) }
+    // Match accented keywords without changing the persisted merchant keys used for corrections.
+    for (word in MERCHANT_WORD.findAll(nfkc(tx.merchant.orEmpty()).lowercase())) {
+        pack.latinTokens[word.value]?.let { return Categorized(it, CategoryReason.KEYWORD) }
+    }
     for ((phrase, cat) in pack.latinPhrases) if (nm.contains(phrase)) return Categorized(cat, CategoryReason.KEYWORD)
     for ((word, cat) in pack.arabic) if (nm.contains(word)) return Categorized(cat, CategoryReason.KEYWORD)
 
