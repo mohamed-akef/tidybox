@@ -45,14 +45,14 @@ class DuplicateTest {
         TidyBoxDb.Schema.create(driver)
         val q = TidyBoxDb(driver).tidyBoxQueries
         q.insertMessage("a", "CIB", "same", 1_000_000L); q.insertMessage("b", "CIB", "same", 1_003_000L)
-        q.insertTx(1, "PURCHASE", 5.0, "EGP", null, null, null, null, null, "UNKNOWN")
-        q.insertTx(2, "PURCHASE", 5.0, "EGP", null, null, null, null, null, "UNKNOWN")
+        q.insertTx(1, "PURCHASE", 5.0, "EGP", null, null, null, null, null, "UNKNOWN", null)
+        q.insertTx(2, "PURCHASE", 5.0, "EGP", null, null, null, null, null, "UNKNOWN", null)
         q.hideDuplicateTx()
         assertEquals(listOf(1L), q.recentTx().executeAsList().map { it.id })
     }
 }
 
-class SchemaV2Test {
+class SchemaMigrationTest {
     @Test
     fun `a v1 database migrates and hidden rows leave the inbox`() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -62,9 +62,11 @@ class SchemaV2Test {
         driver.execute(null, "CREATE TABLE merchant_rule (merchant_key TEXT PRIMARY KEY, category TEXT NOT NULL)", 0)
         driver.execute(null, "INSERT INTO message(hash, sender, body, received_at) VALUES ('h', 'CIB', 'x', 1000)", 0)
         driver.execute(null, "INSERT INTO tx(message_id, type, amount, currency, category_reason, occurred_at) VALUES (1, 'PURCHASE', 5, 'EGP', 'UNKNOWN', '2028-08-26 01:16')", 0)
-        TidyBoxDb.Schema.migrate(driver, 1, 2)
+        TidyBoxDb.Schema.migrate(driver, 1, TidyBoxDb.Schema.version)
         val q = TidyBoxDb(driver).tidyBoxQueries
         assertEquals(1, q.recentTx().executeAsList().size)
+        assertEquals(null, q.txDetail(1).executeAsOne().capture_source)
+        assertEquals(null, q.txDetail(1).executeAsOne().payment_method)
         q.clearImplausibleDates()
         assertEquals(null, q.txDetail(1).executeAsOne().occurred_at)
         q.setHidden(1, 1)
