@@ -15,6 +15,12 @@ English, Arabic, and French. For other wording, it can suggest an amount with an
 currency and let you fill in the rest. Dictation uses Android 12 or newer and requires
 on-device recognition for the selected language. You can type into the same form at any time.
 
+On supported Android phones, Gemini Nano interprets the transcript on-device and can
+suggest missing details and a category. If the phone offers the model as a download,
+you can prepare it from the capture form. Existing merchant rules take priority, and
+you review every draft before it is saved. Basic dictation and typed entry work when
+the model is unavailable. [Android device support](https://developers.google.com/ml-kit/genai)
+
 Tidy Box stores the reviewed transaction in the encrypted inbox and includes it in encrypted
 exports. Recordings and transcripts are discarded when you close the capture form.
 
