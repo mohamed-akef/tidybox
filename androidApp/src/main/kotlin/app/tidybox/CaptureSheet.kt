@@ -25,6 +25,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,7 +49,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.tidybox.engine.TxType
 import app.tidybox.engine.knownCategories
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -76,11 +79,17 @@ internal fun CaptureSheet(
     val scope = rememberCoroutineScope()
     val speech = remember(context) { DeviceSpeech(context) }
     val available = remember(speech) { speech.isAvailable() }
+    val model = remember { DeviceTransactionModel() }
     val id = remember { UUID.randomUUID() }
     val pack = remember(context) { RulePacks.current(context) }
     val categories = remember(pack) { knownCategories(pack) }
     var merchantRules by remember { mutableStateOf(emptyMap<String, String>()) }
     var categoryOverride by remember { mutableStateOf<String?>(null) }
+    var modelCategory by remember { mutableStateOf<String?>(null) }
+    var modelStatus by remember { mutableStateOf<TransactionModelStatus?>(null) }
+    var modelNotice by remember { mutableStateOf<Int?>(null) }
+    var preparingModel by remember { mutableStateOf(false) }
+    var analysisJob by remember { mutableStateOf<Job?>(null) }
     var draft by remember { mutableStateOf(CaptureDraft(currency = defaultCurrency)) }
     var transcript by remember { mutableStateOf<String?>(null) }
     var listening by remember { mutableStateOf(false) }
@@ -93,17 +102,43 @@ internal fun CaptureSheet(
             Db.get(context).tidyBoxQueries.rules().executeAsList().associate { it.merchant_key to it.category }
         }
     }
+    LaunchedEffect(available) {
+        if (available) modelStatus = model.status()
+    }
 
     fun startSpeech() {
-        if (listening || saving) return
+        if (listening || saving || analysisJob != null) return
         listening = true
         finishing = false
         error = null
         speech.start(speechLocale, onTranscript = { text ->
             listening = false
             transcript = text
-            draft = draftFromTranscript(text, speechLocale, draft.currency)
+            val fallback = draftFromTranscript(text, speechLocale, draft.currency)
+            draft = fallback
             categoryOverride = null
+            modelCategory = null
+            modelNotice = null
+            if (modelStatus == TransactionModelStatus.READY || modelStatus == null) {
+                val job = scope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        if (modelStatus == null) modelStatus = model.status()
+                        if (modelStatus != TransactionModelStatus.READY) return@launch
+                        val proposed = model.interpret(text, speechLocale, categories, fallback)
+                        if (proposed == null) {
+                            modelNotice = R.string.capture_ai_fallback
+                        } else {
+                            draft = proposed.draft
+                            modelCategory = proposed.category
+                            modelNotice = R.string.capture_ai_review
+                        }
+                    } finally {
+                        analysisJob = null
+                    }
+                }
+                analysisJob = job
+                job.start()
+            }
         }, onError = {
             listening = false
             error = it
@@ -114,23 +149,28 @@ internal fun CaptureSheet(
         if (granted) startSpeech() else error = R.string.speech_permission
     }
 
-    DisposableEffect(lifecycle, speech) {
+    DisposableEffect(lifecycle, speech, model) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 speech.close()
                 listening = false
+                analysisJob?.cancel()
             }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
             speech.close()
+            analysisJob?.cancel()
+            model.close()
         }
     }
 
-    val editable = !listening && !saving
+    val analyzing = analysisJob != null
+    val editable = !listening && !saving && !analyzing
     val reviewed = draft.reviewed(locale)
-    val suggestedCategory = reviewed?.let { categorizeCapture(it, merchantRules, pack).category }
+    val ruleCategory = reviewed?.let { categorizeCapture(it, merchantRules, pack).category }
+    val suggestedCategory = ruleCategory ?: modelCategory
     val uncategorized = stringResource(R.string.uncategorized)
     val example = when (speechLocale.language) {
         "ar" -> R.string.speech_example_ar
@@ -162,7 +202,7 @@ internal fun CaptureSheet(
                     }
                 }
                 OutlinedButton(
-                    enabled = !saving && !(listening && finishing),
+                    enabled = !saving && !analyzing && !(listening && finishing),
                     onClick = {
                         when {
                             listening -> {
@@ -187,6 +227,37 @@ internal fun CaptureSheet(
                     else stringResource(R.string.speech_example, stringResource(example)),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                when {
+                    analyzing -> {
+                        Text(stringResource(R.string.capture_ai_running), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { analysisJob?.cancel() }) {
+                            Text(stringResource(R.string.capture_ai_skip))
+                        }
+                    }
+                    preparingModel -> Text(stringResource(R.string.capture_ai_preparing), style = MaterialTheme.typography.bodySmall)
+                    modelStatus == TransactionModelStatus.DOWNLOADABLE || modelStatus == TransactionModelStatus.DOWNLOADING -> {
+                        val downloadable = modelStatus == TransactionModelStatus.DOWNLOADABLE
+                        TextButton(enabled = editable, onClick = {
+                            preparingModel = true
+                            scope.launch {
+                                try {
+                                    if (downloadable && !model.download()) modelNotice = R.string.capture_ai_download_failed
+                                    else modelNotice = null
+                                    modelStatus = model.status()
+                                } finally {
+                                    preparingModel = false
+                                }
+                            }
+                        }) {
+                            Text(stringResource(if (downloadable) R.string.capture_ai_download else R.string.capture_ai_check_download))
+                        }
+                    }
+                    modelStatus == TransactionModelStatus.READY && transcript == null ->
+                        Text(stringResource(R.string.capture_ai_ready), style = MaterialTheme.typography.bodySmall)
+                    modelStatus == TransactionModelStatus.UNAVAILABLE ->
+                        Text(stringResource(R.string.capture_ai_unavailable), style = MaterialTheme.typography.bodySmall)
+                }
+                modelNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
             } else {
                 Text(stringResource(R.string.speech_unavailable), style = MaterialTheme.typography.bodySmall)
             }
@@ -196,9 +267,15 @@ internal fun CaptureSheet(
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(draft.type == TxType.PURCHASE, { draft = draft.copy(type = TxType.PURCHASE) },
+                FilterChip(draft.type == TxType.PURCHASE, {
+                    if (draft.type != TxType.PURCHASE) modelCategory = null
+                    draft = draft.copy(type = TxType.PURCHASE)
+                },
                     { Text(stringResource(R.string.expense)) }, enabled = editable)
-                FilterChip(draft.type == TxType.DEPOSIT, { draft = draft.copy(type = TxType.DEPOSIT) },
+                FilterChip(draft.type == TxType.DEPOSIT, {
+                    if (draft.type != TxType.DEPOSIT) modelCategory = null
+                    draft = draft.copy(type = TxType.DEPOSIT)
+                },
                     { Text(stringResource(R.string.income)) }, enabled = editable)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -212,7 +289,10 @@ internal fun CaptureSheet(
                     Modifier.weight(1f), enabled = editable, isError = invalidCurrency, label = { Text(stringResource(R.string.capture_currency)) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), singleLine = true)
             }
-            OutlinedTextField(draft.merchant, { draft = draft.copy(merchant = it) }, Modifier.fillMaxWidth(),
+            OutlinedTextField(draft.merchant, {
+                draft = draft.copy(merchant = it)
+                modelCategory = null
+            }, Modifier.fillMaxWidth(),
                 enabled = editable, label = { Text(stringResource(R.string.capture_merchant)) }, singleLine = true)
             CaptureChoice(
                 label = stringResource(R.string.capture_category, categoryOverride ?: suggestedCategory ?: uncategorized),
@@ -244,7 +324,7 @@ internal fun CaptureSheet(
                     saving = true
                     error = null
                     val source = if (transcript == null) CaptureSource.MANUAL else CaptureSource.VOICE
-                    val chosenCategory = categoryOverride
+                    val chosenCategory = categoryOverride ?: modelCategory.takeIf { ruleCategory == null }
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {

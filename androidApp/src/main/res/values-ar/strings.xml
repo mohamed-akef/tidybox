@@ -77,6 +77,16 @@
     <string name="capture_merchant">التاجر أو الوصف</string>
     <string name="capture_category">الفئة · %1$s</string>
     <string name="capture_auto_category">استخدام الفئة المقترحة · %1$s</string>
+    <string name="capture_ai_ready">الذكاء الاصطناعي على الجهاز جاهز</string>
+    <string name="capture_ai_running">جارٍ فهم المعاملة على هذا الجهاز…</string>
+    <string name="capture_ai_skip">استخدام المسودة الحالية</string>
+    <string name="capture_ai_review">اقترح الذكاء الاصطناعي هذه التفاصيل على جهازك. راجعها قبل الحفظ.</string>
+    <string name="capture_ai_fallback">المسودة الحالية جاهزة للمراجعة اليدوية.</string>
+    <string name="capture_ai_unavailable">الذكاء الاصطناعي على الجهاز غير متاح على هذا الهاتف. يمكنك استخدام الإملاء الأساسي.</string>
+    <string name="capture_ai_download">تنزيل نموذج الذكاء الاصطناعي على الجهاز</string>
+    <string name="capture_ai_check_download">التحقق من تنزيل نموذج الذكاء الاصطناعي</string>
+    <string name="capture_ai_preparing">جارٍ إعداد نموذج الذكاء الاصطناعي على الجهاز…</string>
+    <string name="capture_ai_download_failed">تعذّر إعداد نموذج الذكاء الاصطناعي على الجهاز. حاول لاحقًا.</string>
     <string name="capture_payment">طريقة الدفع</string>
     <string name="capture_save">حفظ المعاملة</string>
     <string name="capture_saved">تم حفظ المعاملة</string>

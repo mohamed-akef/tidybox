@@ -77,6 +77,16 @@
     <string name="capture_merchant">Merchant or description</string>
     <string name="capture_category">Category · %1$s</string>
     <string name="capture_auto_category">Use suggested · %1$s</string>
+    <string name="capture_ai_ready">On-device AI ready</string>
+    <string name="capture_ai_running">Interpreting the transaction on this device…</string>
+    <string name="capture_ai_skip">Use the current draft</string>
+    <string name="capture_ai_review">On-device AI suggested these details. Check them before saving.</string>
+    <string name="capture_ai_fallback">The current draft is ready for manual review.</string>
+    <string name="capture_ai_unavailable">On-device AI is unavailable on this phone. Basic dictation is available.</string>
+    <string name="capture_ai_download">Download the on-device AI model</string>
+    <string name="capture_ai_check_download">Check the on-device AI model download</string>
+    <string name="capture_ai_preparing">Preparing the on-device AI model…</string>
+    <string name="capture_ai_download_failed">Couldn’t prepare the on-device AI model. Try again later.</string>
     <string name="capture_payment">Payment method</string>
     <string name="capture_save">Save transaction</string>
     <string name="capture_saved">Transaction saved</string>
