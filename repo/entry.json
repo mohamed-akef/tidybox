@@ -1,0 +1,11 @@
+{
+  "timestamp": 1796200622000,
+  "version": 20002,
+  "index": {
+    "name": "/index-v2.json",
+    "sha256": "3ba2efac68edf675bebc748f10731f57fae4868f99d2555b4433e99a49a04e27",
+    "size": 29256,
+    "numPackages": 1
+  },
+  "diffs": {}
+}
