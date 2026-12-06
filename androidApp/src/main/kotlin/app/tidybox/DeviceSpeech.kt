@@ -9,6 +9,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import java.util.Locale
 
+internal val ENGLISH_SPEECH_LOCALE: Locale = Locale.US
+
 /** One short, foreground dictation using Android's explicitly on-device service. */
 internal class DeviceSpeech(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
@@ -16,7 +18,7 @@ internal class DeviceSpeech(private val context: Context) {
     fun isAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-    fun start(locale: Locale, onTranscript: (String) -> Unit, onError: (Int) -> Unit) {
+    fun start(onTranscript: (String) -> Unit, onError: (Int) -> Unit) {
         if (!isAvailable()) {
             onError(R.string.speech_unavailable)
             return
@@ -57,7 +59,7 @@ internal class DeviceSpeech(private val context: Context) {
             })
             session.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, ENGLISH_SPEECH_LOCALE.toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             })
         } catch (_: RuntimeException) {

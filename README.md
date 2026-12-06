@@ -8,18 +8,18 @@ No account, server, sync, or telemetry.
 
 ### Add a transaction
 
-Choose a **Speech language** under **Add transaction**, then tap **Speak transaction** and
-say something like “I spent 12.50 USD at the café in cash.” Check the amount, direction,
-and suggested category before saving. Tidy Box understands common transaction phrases in
-English, Arabic, and French. For other wording, it can suggest an amount with an explicit
-currency and let you fill in the rest. Dictation uses Android 12 or newer and requires
-on-device recognition for the selected language. You can type into the same form at any time.
+Under **Add transaction**, tap **Speak in English** and say one completed transaction,
+such as “I spent 12.50 US dollars at the café in cash.” Check the transcript and editable
+draft, then tap **Save transaction** when the fields are correct. Dictation uses Android 12
+or newer with on-device English speech recognition. You can type into the same form at any time.
 
-On supported Android phones, Gemini Nano interprets the transcript on-device and can
-suggest missing details and a category. If the phone offers the model as a download,
-you can prepare it from the capture form. Existing merchant rules take priority, and
-you review every draft before it is saved. Basic dictation and typed entry work when
-the model is unavailable. [Android device support](https://developers.google.com/ml-kit/genai)
+On 64-bit ARM phones, tap **Download Gemma model** in the capture form to open the 2.6 GB
+download in your browser. Then tap **Import Gemma model** and select the downloaded file.
+Tidy Box verifies the file and copies it into private storage, so allow space for both
+copies during import. After import, you can delete the original from Downloads. Gemma
+interprets the transcript offline and can suggest missing details and a category.
+Gemini Nano is also available on supported Android phones. Existing merchant rules take
+priority, and basic dictation and typed entry work without a model. [Android device support](https://developers.google.com/ml-kit/genai)
 
 Tidy Box stores the reviewed transaction in the encrypted inbox and includes it in encrypted
 exports. Recordings and transcripts are discarded when you close the capture form.

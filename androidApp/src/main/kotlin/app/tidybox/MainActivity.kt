@@ -101,10 +101,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -229,7 +229,6 @@ private fun App() {
     var captureCurrency by remember { mutableStateOf<String?>(null) }
     var capturesSaved by remember { mutableIntStateOf(0) }
     val locale = LocalConfiguration.current.locales[0]
-    var speechLanguageTag by rememberSaveable { mutableStateOf(locale.toLanguageTag()) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = it.values.all { v -> v } }
 
     var seen by remember { mutableStateOf(emptyList<String>()) }
@@ -267,7 +266,7 @@ private fun App() {
         TxSheet(t, onDismiss = { picking = null }, onChanged = { reload() })
     }
     captureCurrency?.let { currency ->
-        CaptureSheet(currency, speechLanguageTag, { speechLanguageTag = it }, onDismiss = { captureCurrency = null }, onSaved = {
+        CaptureSheet(currency, onDismiss = { captureCurrency = null }, onSaved = {
             captureCurrency = null
             capturesSaved++
             reload()
