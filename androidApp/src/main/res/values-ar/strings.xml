@@ -87,6 +87,14 @@
     <string name="capture_ai_check_download">التحقق من تنزيل نموذج الذكاء الاصطناعي</string>
     <string name="capture_ai_preparing">جارٍ إعداد نموذج الذكاء الاصطناعي على الجهاز…</string>
     <string name="capture_ai_download_failed">تعذّر إعداد نموذج الذكاء الاصطناعي على الجهاز. حاول لاحقًا.</string>
+    <string name="capture_gemma_download">نزّل نموذج Gemma ‏(٢٫٦ غيغابايت)</string>
+    <string name="capture_gemma_import">استورد نموذج Gemma</string>
+    <string name="capture_gemma_importing">جارٍ التحقق من نموذج Gemma ونسخه…</string>
+    <string name="capture_gemma_ready">نموذج Gemma جاهز لإنشاء المسودات على الجهاز</string>
+    <string name="capture_gemma_remove">أزل نموذج Gemma</string>
+    <string name="capture_gemma_remove_failed">تعذّرت إزالة نموذج Gemma.</string>
+    <string name="capture_gemma_download_failed">تعذّر فتح المتصفح لتنزيل نموذج Gemma.</string>
+    <string name="capture_gemma_import_failed">تعذّر استيراد نموذج Gemma. اختر النموذج الكامل من التنزيلات وتحقق من المساحة المتاحة.</string>
     <string name="capture_payment">طريقة الدفع</string>
     <string name="capture_save">حفظ المعاملة</string>
     <string name="capture_saved">تم حفظ المعاملة</string>
@@ -98,17 +106,17 @@
     <string name="payment_debit">بطاقة خصم</string>
     <string name="payment_transfer">تحويل</string>
     <string name="payment_other">أخرى</string>
-    <string name="speech_start">سجّل معاملة بالصوت</string>
+    <string name="speech_start">تحدّث بالإنجليزية</string>
     <string name="speech_done">انتهيت من الكلام</string>
     <string name="speech_processing">جارٍ تحويل الكلام إلى نص…</string>
     <string name="speech_listening">جارٍ الاستماع على هذا الجهاز…</string>
-    <string name="speech_language">لغة التحدث · %1$s</string>
     <string name="speech_example">جرّب «%1$s».</string>
-    <string name="speech_describe">اذكر معاملة واحدة ووضّح إن كنت قد دفعت المبلغ أو استلمته.</string>
+    <string name="speech_transcript">النص · %1$s</string>
+    <string name="speech_single_transaction">اذكر معاملة مكتملة واحدة أو املأ الحقول أدناه.</string>
     <string name="speech_review_needed">راجع النص وأكمل اتجاه المعاملة والمبلغ والعملة قبل الحفظ.</string>
     <string name="speech_unavailable">التعرّف على الكلام دون اتصال غير متاح على هذا الجهاز. يمكنك كتابة المعاملة أدناه.</string>
     <string name="speech_permission">اسمح بالوصول إلى الميكروفون لإضافة معاملة بالصوت.</string>
-    <string name="speech_language_unavailable">التعرّف على الكلام دون اتصال غير متاح للغة المحددة. اختر لغة أخرى أو اكتب المعاملة أدناه.</string>
+    <string name="speech_language_unavailable">التعرّف على الكلام بالإنجليزية دون اتصال غير متاح. تحقق من حزمة الإنجليزية على الهاتف أو اكتب المعاملة أدناه.</string>
     <string name="speech_no_match">لم يتم التعرّف على الكلام. حاول مجددًا أو اكتب المعاملة أدناه.</string>
     <string name="speech_failed">تعذّر تحويل الكلام إلى نص على هذا الجهاز. حاول مجددًا أو اكتب المعاملة أدناه.</string>
 </resources>

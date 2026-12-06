@@ -1,7 +1,10 @@
 package app.tidybox
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -61,25 +64,19 @@ import java.util.UUID
 @Composable
 internal fun CaptureSheet(
     defaultCurrency: String,
-    speechLanguageTag: String,
-    onSpeechLanguageChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val context = LocalContext.current
-    val deviceLocales = LocalConfiguration.current.locales
-    val locale = deviceLocales[0]
-    val speechLocale = remember(speechLanguageTag) { Locale.forLanguageTag(speechLanguageTag) }
-    val speechLocales = remember(deviceLocales, speechLocale) {
-        ((0 until deviceLocales.size()).map { deviceLocales[it] } +
-            listOf(speechLocale, Locale.US, Locale.forLanguageTag("ar"), Locale.FRANCE))
-            .distinctBy(Locale::toLanguageTag)
-    }
+    val locale = LocalConfiguration.current.locales[0]
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val speech = remember(context) { DeviceSpeech(context) }
     val available = remember(speech) { speech.isAvailable() }
     val model = remember { DeviceTransactionModel() }
+    val gemma = remember(context) { GemmaTransactionModel(context.applicationContext) }
+    var gemmaInstalled by remember(gemma) { mutableStateOf(gemma.installed()) }
+    var importingGemma by remember { mutableStateOf(false) }
     val id = remember { UUID.randomUUID() }
     val pack = remember(context) { RulePacks.current(context) }
     val categories = remember(pack) { knownCategories(pack) }
@@ -102,29 +99,38 @@ internal fun CaptureSheet(
             Db.get(context).tidyBoxQueries.rules().executeAsList().associate { it.merchant_key to it.category }
         }
     }
-    LaunchedEffect(available) {
-        if (available) modelStatus = model.status()
+    LaunchedEffect(available, gemmaInstalled) {
+        if (available && !gemmaInstalled) modelStatus = model.status()
     }
 
     fun startSpeech() {
-        if (listening || saving || analysisJob != null) return
+        if (listening || saving || importingGemma || analysisJob != null) return
         listening = true
         finishing = false
         error = null
-        speech.start(speechLocale, onTranscript = { text ->
+        speech.start(onTranscript = { text ->
             listening = false
             transcript = text
-            val fallback = draftFromTranscript(text, speechLocale, draft.currency)
-            draft = fallback
             categoryOverride = null
             modelCategory = null
             modelNotice = null
-            if (modelStatus == TransactionModelStatus.READY || modelStatus == null) {
+            if (needsManualVoiceEntry(text)) {
+                draft = CaptureDraft(type = null)
+                modelNotice = R.string.speech_single_transaction
+                return@start
+            }
+            val fallback = draftFromTranscript(text, ENGLISH_SPEECH_LOCALE, defaultCurrency)
+            draft = fallback
+            if (gemmaInstalled || modelStatus == TransactionModelStatus.READY || modelStatus == null) {
                 val job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
-                        if (modelStatus == null) modelStatus = model.status()
-                        if (modelStatus != TransactionModelStatus.READY) return@launch
-                        val proposed = model.interpret(text, speechLocale, categories, fallback)
+                        val proposed = if (gemmaInstalled) {
+                            gemma.interpret(text, categories, fallback)
+                        } else {
+                            if (modelStatus == null) modelStatus = model.status()
+                            if (modelStatus != TransactionModelStatus.READY) return@launch
+                            model.interpret(text, categories, fallback)
+                        }
                         if (proposed == null) {
                             modelNotice = R.string.capture_ai_fallback
                         } else {
@@ -147,6 +153,20 @@ internal fun CaptureSheet(
 
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startSpeech() else error = R.string.speech_permission
+    }
+    val importGemma = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importingGemma) {
+            importingGemma = true
+            modelNotice = null
+            scope.launch {
+                try {
+                    if (gemma.install(uri)) gemmaInstalled = true
+                    else modelNotice = R.string.capture_gemma_import_failed
+                } finally {
+                    importingGemma = false
+                }
+            }
+        }
     }
 
     DisposableEffect(lifecycle, speech, model) {
@@ -172,12 +192,6 @@ internal fun CaptureSheet(
     val ruleCategory = reviewed?.let { categorizeCapture(it, merchantRules, pack).category }
     val suggestedCategory = ruleCategory ?: modelCategory
     val uncategorized = stringResource(R.string.uncategorized)
-    val example = when (speechLocale.language) {
-        "ar" -> R.string.speech_example_ar
-        "fr" -> R.string.speech_example_fr
-        "en" -> R.string.speech_example_en
-        else -> null
-    }
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -189,20 +203,8 @@ internal fun CaptureSheet(
         ) {
             Text(stringResource(R.string.capture_title), style = MaterialTheme.typography.titleLarge)
             if (available) {
-                CaptureChoice(
-                    label = stringResource(R.string.speech_language, speechLocale.getDisplayName(locale)),
-                    enabled = editable,
-                ) { close ->
-                    for (option in speechLocales) {
-                        DropdownMenuItem(text = { Text(option.getDisplayName(locale)) }, onClick = {
-                            onSpeechLanguageChange(option.toLanguageTag())
-                            error = null
-                            close()
-                        })
-                    }
-                }
                 OutlinedButton(
-                    enabled = !saving && !analyzing && !(listening && finishing),
+                    enabled = !saving && !importingGemma && !analyzing && !(listening && finishing),
                     onClick = {
                         when {
                             listening -> {
@@ -223,8 +225,8 @@ internal fun CaptureSheet(
                 }
                 Text(
                     if (listening) stringResource(R.string.speech_listening)
-                    else transcript ?: if (example == null) stringResource(R.string.speech_describe)
-                    else stringResource(R.string.speech_example, stringResource(example)),
+                    else transcript?.let { stringResource(R.string.speech_transcript, it) }
+                        ?: stringResource(R.string.speech_example, stringResource(R.string.speech_example_en)),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 when {
@@ -234,6 +236,8 @@ internal fun CaptureSheet(
                             Text(stringResource(R.string.capture_ai_skip))
                         }
                     }
+                    importingGemma -> Text(stringResource(R.string.capture_gemma_importing), style = MaterialTheme.typography.bodySmall)
+                    gemmaInstalled -> Text(stringResource(R.string.capture_gemma_ready), style = MaterialTheme.typography.bodySmall)
                     preparingModel -> Text(stringResource(R.string.capture_ai_preparing), style = MaterialTheme.typography.bodySmall)
                     modelStatus == TransactionModelStatus.DOWNLOADABLE || modelStatus == TransactionModelStatus.DOWNLOADING -> {
                         val downloadable = modelStatus == TransactionModelStatus.DOWNLOADABLE
@@ -254,8 +258,40 @@ internal fun CaptureSheet(
                     }
                     modelStatus == TransactionModelStatus.READY && transcript == null ->
                         Text(stringResource(R.string.capture_ai_ready), style = MaterialTheme.typography.bodySmall)
-                    modelStatus == TransactionModelStatus.UNAVAILABLE ->
+                    modelStatus == TransactionModelStatus.UNAVAILABLE && !gemma.supported ->
                         Text(stringResource(R.string.capture_ai_unavailable), style = MaterialTheme.typography.bodySmall)
+                }
+                if (gemma.supported && !importingGemma && !analyzing) {
+                    if (gemmaInstalled) {
+                        TextButton(enabled = editable, onClick = {
+                            importingGemma = true
+                            scope.launch {
+                                try {
+                                    if (gemma.remove()) {
+                                        gemmaInstalled = false
+                                        modelNotice = null
+                                    } else {
+                                        modelNotice = R.string.capture_gemma_remove_failed
+                                    }
+                                } finally {
+                                    importingGemma = false
+                                }
+                            }
+                        }) { Text(stringResource(R.string.capture_gemma_remove)) }
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(enabled = editable, onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GemmaTransactionModel.DOWNLOAD_URL)))
+                                } catch (_: ActivityNotFoundException) {
+                                    modelNotice = R.string.capture_gemma_download_failed
+                                }
+                            }) { Text(stringResource(R.string.capture_gemma_download)) }
+                            TextButton(enabled = editable, onClick = {
+                                importGemma.launch(arrayOf("*/*"))
+                            }) { Text(stringResource(R.string.capture_gemma_import)) }
+                        }
+                    }
                 }
                 modelNotice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
             } else {

@@ -8,7 +8,6 @@ import com.google.mlkit.genai.prompt.generateContentRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
 
 internal enum class TransactionModelStatus { READY, DOWNLOADABLE, DOWNLOADING, UNAVAILABLE }
 
@@ -36,14 +35,13 @@ internal class DeviceTransactionModel {
 
     suspend fun interpret(
         transcript: String,
-        speechLocale: Locale,
         categories: List<String>,
         fallback: CaptureDraft,
     ): TransactionProposal? {
         if (transcript.length > 500) return null
         return withTimeoutOrNull(15_000) {
             modelCall {
-                val request = generateContentRequest(TextPart(transactionPrompt(transcript, speechLocale, categories))) {
+                val request = generateContentRequest(TextPart(transactionPrompt(transcript, categories))) {
                     temperature = 0f
                     maxOutputTokens = 256
                 }

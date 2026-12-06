@@ -114,6 +114,23 @@ private val MERCHANT_FIRST_AMOUNT = Regex(
 private val SECOND_AMOUNT = Regex("(?:\\b(?:and|or|et|ou)\\b|(?:^|\\s)و)\\s*[\\p{Nd}€$]", RegexOption.IGNORE_CASE)
 private val SPEECH_SPACES = Regex("[\\s\\p{Zs}]+")
 private val BIDI_CONTROLS = Regex("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+private val INCOMPLETE_ENGLISH_TRANSACTION = Regex(
+    "^(?:tomorrow[,\\s]+)?(?:i\\s+)?(?:did not|didn't|will|won't|never|plan to|am going to)\\s+" +
+        "(?:pay|spend|buy|receive|get paid)\\b",
+    RegexOption.IGNORE_CASE,
+)
+private val ADDITIONAL_ENGLISH_TRANSACTION = Regex(
+    "\\b(?:then|and|after that)\\s+(?:i\\s+)?(?:paid|spent|bought|received|earned|got paid)\\s+",
+    RegexOption.IGNORE_CASE,
+)
+private val ENGLISH_PRICE_QUESTION = Regex("^(?:how much|what does|does)\\b", RegexOption.IGNORE_CASE)
+
+internal fun needsManualVoiceEntry(transcript: String): Boolean {
+    val text = SPEECH_SPACES.replace(transcript.replace('’', '\''), " ").trim()
+    return text.endsWith('?') || ENGLISH_PRICE_QUESTION.containsMatchIn(text) ||
+        INCOMPLETE_ENGLISH_TRANSACTION.containsMatchIn(text) ||
+        ADDITIONAL_ENGLISH_TRANSACTION.containsMatchIn(text)
+}
 
 private fun spokenCurrency(text: String, default: String): Pair<String, Int>? {
     when (text.firstOrNull()) {
@@ -181,7 +198,7 @@ internal fun draftFromTranscript(transcript: String, locale: Locale, defaultCurr
     }
     return draft.copy(
         amount = amount.stripTrailingZeros().toPlainString(),
-        currency = currencyFirst?.first ?: currencyLast?.first ?: defaultCurrency,
+        currency = currencyFirst?.first ?: currencyLast?.first.orEmpty(),
         merchant = merchant,
         payment = payment?.key,
     )

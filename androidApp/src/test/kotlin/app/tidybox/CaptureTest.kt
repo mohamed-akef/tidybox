@@ -20,6 +20,23 @@ class CaptureTest {
     }
 
     @Test
+    fun `English voice capture leaves unclear payments for manual entry`() {
+        for (transcript in listOf(
+            "I didn’t pay 100 Egyptian pounds. The order was cancelled.",
+            "Tomorrow I will pay 70 Egyptian pounds to the pharmacy",
+            "I paid 20 Egyptian pounds at the bakery, then paid 50 Egyptian pounds at the pharmacy",
+            "Does this cafe charge 25 Egyptian pounds",
+        )) {
+            assertTrue(needsManualVoiceEntry(transcript), transcript)
+        }
+        assertFalse(needsManualVoiceEntry("I received 250 USD from Sam by bank transfer"))
+        val draft = draftFromTranscript("I paid 50 at Palm Restaurant in cash", ENGLISH_SPEECH_LOCALE, "USD")
+        assertEquals("50", draft.amount)
+        assertEquals("", draft.currency)
+        assertNull(draft.reviewed(Locale.US))
+    }
+
+    @Test
     fun `Arabic speech preserves the merchant and all three dinar decimal places`() {
         val locale = Locale.forLanguageTag("ar-TN")
         val draft = draftFromTranscript("دفعت ١٢٫٥٢٥ دينار تونسي في مقهى الأندلس نقدًا", locale, "EUR")

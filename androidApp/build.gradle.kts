@@ -12,8 +12,8 @@ android {
         applicationId = "app.tidybox"
         minSdk = 26
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.1.20"
+        versionCode = 22
+        versionName = "0.1.21"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -49,6 +49,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("app.cash.sqldelight:sqlite-driver:2.1.0")

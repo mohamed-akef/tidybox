@@ -87,6 +87,14 @@
     <string name="capture_ai_check_download">Check the on-device AI model download</string>
     <string name="capture_ai_preparing">Preparing the on-device AI model…</string>
     <string name="capture_ai_download_failed">Couldn’t prepare the on-device AI model. Try again later.</string>
+    <string name="capture_gemma_download">Download Gemma model (2.6 GB)</string>
+    <string name="capture_gemma_import">Import Gemma model</string>
+    <string name="capture_gemma_importing">Verifying and copying the Gemma model…</string>
+    <string name="capture_gemma_ready">Gemma ready for on-device drafts</string>
+    <string name="capture_gemma_remove">Remove Gemma model</string>
+    <string name="capture_gemma_remove_failed">Couldn’t remove the Gemma model.</string>
+    <string name="capture_gemma_download_failed">Couldn’t open a browser for the Gemma download.</string>
+    <string name="capture_gemma_import_failed">Couldn’t import Gemma. Select the complete model from Downloads and check available storage.</string>
     <string name="capture_payment">Payment method</string>
     <string name="capture_save">Save transaction</string>
     <string name="capture_saved">Transaction saved</string>
@@ -98,20 +106,18 @@
     <string name="payment_debit">Debit card</string>
     <string name="payment_transfer">Transfer</string>
     <string name="payment_other">Other</string>
-    <string name="speech_start">Speak transaction</string>
+    <string name="speech_start">Speak in English</string>
     <string name="speech_done">Done speaking</string>
     <string name="speech_processing">Transcribing…</string>
     <string name="speech_listening">Listening on this device…</string>
-    <string name="speech_language">Speech language · %1$s</string>
     <string name="speech_example">Try “%1$s”.</string>
-    <string name="speech_example_en" translatable="false">I spent 12.50 USD at the café in cash</string>
-    <string name="speech_example_ar" translatable="false">دفعت ١٢٫٥ دينار تونسي في المقهى نقدًا</string>
-    <string name="speech_example_fr" translatable="false">J’ai payé 12,50 € chez Carrefour</string>
-    <string name="speech_describe">Say one transaction, including whether you paid or received money.</string>
+    <string name="speech_example_en" translatable="false">I spent 12.50 US dollars at the café in cash</string>
+    <string name="speech_transcript">Transcript · %1$s</string>
+    <string name="speech_single_transaction">Say one completed transaction or fill in the fields below.</string>
     <string name="speech_review_needed">Check the transcript and complete the direction, amount, and currency before saving.</string>
     <string name="speech_unavailable">Offline speech is unavailable on this device. You can type the transaction below.</string>
     <string name="speech_permission">Allow microphone access to speak a transaction.</string>
-    <string name="speech_language_unavailable">Offline speech is unavailable for the selected language. Choose another language or type the transaction below.</string>
+    <string name="speech_language_unavailable">Offline English speech is unavailable. Check the English speech pack on your phone or type the transaction below.</string>
     <string name="speech_no_match">No speech recognized. Try again or type the transaction below.</string>
     <string name="speech_failed">Couldn’t transcribe on this device. Try again or type the transaction below.</string>
 </resources>
