@@ -85,7 +85,7 @@ section of `rulepacks/merchants.json`: currencies, type rules, amount/merchant/c
 patterns). `Extract.kt` is only the algorithm; a new bank is a pack edit. Loading a pack in
 Settings re-reads stored messages the old templates rejected. A pack without `templates`
 keeps the bundled ones. Download ([O5](#open-decisions)) is still unbuilt on purpose: packs
-ship with releases or load from a file; the app has no network.
+ship with releases or load from a file.
 
 ### D4 — Rules and user corrections; no model
 
@@ -137,8 +137,12 @@ dictionary and keywords, not a model, are where every categorization hit comes f
 ### D7 — Privacy is the product
 
 Everything in [D4](#d4--rules-and-user-corrections-no-model)
-runs on the device. No server, no account, no sync, no telemetry; the only network call
-is a signed download. This is the constraint every other decision is checked against.
+runs on the device. No inbox server, account, sync, or telemetry.
+
+The optional Gemma download uses Android's Download Manager and a pinned HTTPS URL.
+A non-exported provider in its own process handles the Download Manager calls.
+Tidy Box verifies the model hash before using the file. On Android 11 and newer the
+app process denies direct network access. Existing imported models remain usable.
 
 ---
 
@@ -176,7 +180,7 @@ can hand over real samples without screenshots.
 | O1 | **Project name.** | **Decided 2026-09-22: Tidy Box** (`app.tidybox`). English, about the inbox rather than the money, so it still fits when non-payment channels arrive. `Raseed` was the working title through v0.1.0. |
 | O2 | **License.** GPLv3 / AGPLv3 / MIT / Apache-2.0. Affects whether a closed fork is possible. | **Decided 2026-09-22: GPL-3.0-or-later**, at F-Droid submission time. |
 | O3 | **Repo visibility.** Currently **private**. | **Decided 2026-09-22: public**, required for F-Droid. |
-| O5 | **Rule-pack download.** D3 is half built: packs are JSON, bundled, and loadable from a file — but the app has no `INTERNET` permission and CI enforces that. Adding the GitHub Releases download means adding `INTERNET` and the Ed25519 check. Alternative: keep zero network forever and ship packs only with app releases + manual file import. | Ship packs with releases; decide on download when there is a pack worth downloading. |
+| O5 | **Rule-pack download.** D3 is half built: packs are JSON, bundled, and loadable from a file. A GitHub Releases download would need Ed25519 verification and could use Android's Download Manager. | Ship packs with releases; decide on download when there is a pack worth downloading. |
 | O4 | **Discard raw SMS after parsing?** Keeping the raw text lets a rule-pack update re-derive old transactions and lets the UI explain *why* something was categorized. Deleting it is stronger privacy. | Keep, encrypted, with a user-facing setting to discard. **Built:** Settings → Privacy → *Keep raw messages* (default on); off erases stored text immediately and after every parse. |
 
 ---

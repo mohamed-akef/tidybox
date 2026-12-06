@@ -1,6 +1,6 @@
 Tidy Box reads the SMS your bank sends you, turns each one into a transaction, and groups your spending by month and category — entirely on the device.
 
-No account. No server. No sync. No telemetry. The app does not even request the INTERNET permission, and the build fails if it ever does.
+No account. No server for your inbox. No sync. No telemetry. Android's Download Manager fetches an optional Gemma model for offline voice drafts. On Android 11 and newer, the inbox process has direct network access disabled.
 
 • Only sender IDs you allow are ever read; everything else is dropped before it is stored.
 • Parsing is template matching over the bank's own labels (مبلغ:, لدى:, بطاقة:) — no cloud, no model.

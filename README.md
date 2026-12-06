@@ -13,11 +13,10 @@ such as “I spent 12.50 US dollars at the café in cash.” Check the transcrip
 draft, then tap **Save transaction** when the fields are correct. Dictation uses Android 12
 or newer with on-device English speech recognition. You can type into the same form at any time.
 
-On 64-bit ARM phones, tap **Download Gemma model** in the capture form to open the 2.6 GB
-download in your browser. Then tap **Import Gemma model** and select the downloaded file.
-Tidy Box verifies the file and copies it into private storage, so allow space for both
-copies during import. After import, you can delete the original from Downloads. Gemma
-interprets the transcript offline and can suggest missing details and a category.
+On 64-bit ARM phones, tap **Download Gemma model** in the capture form. Android manages the
+2.6 GB transfer in the background. Tidy Box shows its progress and verifies the file before
+making Gemma available. Gemma interprets the transcript offline and can suggest missing details
+and a category.
 Gemini Nano is also available on supported Android phones. Existing merchant rules take
 priority, and basic dictation and typed entry work without a model. [Android device support](https://developers.google.com/ml-kit/genai)
 
@@ -65,8 +64,10 @@ checkable rather than promised.
    with no network, no filesystem, and no database dependency — a pure function of
    `(text, sender, rulepack) → result`. It is structurally incapable of phoning home,
    and you can verify that by reading one `build.gradle.kts`.
-3. **The app has no Internet permission.** Rule packs ship with releases and can be
-   loaded from a file. Dictation uses Android’s on-device speech API.
+3. **The inbox runs locally.** A private download component asks Android's Download Manager to
+   fetch optional Gemma weights from a fixed HTTPS URL. Android 11 and newer deny direct network access to the inbox process.
+   The download request contains the public model URL, and the app verifies its SHA-256 digest.
+   Rule packs ship with releases or load from a file. Dictation uses Android’s on-device speech API.
 4. **The local database is encrypted** (SQLCipher, key in the Android Keystore).
 
 ## How it works, in one paragraph
