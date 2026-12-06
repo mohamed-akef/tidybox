@@ -1,10 +1,7 @@
 package app.tidybox
 
 import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +20,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -55,6 +53,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -75,8 +74,11 @@ internal fun CaptureSheet(
     val available = remember(speech) { speech.isAvailable() }
     val model = remember { DeviceTransactionModel() }
     val gemma = remember(context) { GemmaTransactionModel(context.applicationContext) }
+    val gemmaDownload = remember(gemma) { GemmaModelDownload(context.applicationContext, gemma) }
     var gemmaInstalled by remember(gemma) { mutableStateOf(gemma.installed()) }
-    var importingGemma by remember { mutableStateOf(false) }
+    var download by remember { mutableStateOf(GemmaDownloadProgress(GemmaDownloadStatus.IDLE)) }
+    var downloadRefresh by remember { mutableStateOf(0) }
+    var changingDownload by remember { mutableStateOf(false) }
     val id = remember { UUID.randomUUID() }
     val pack = remember(context) { RulePacks.current(context) }
     val categories = remember(pack) { knownCategories(pack) }
@@ -102,9 +104,27 @@ internal fun CaptureSheet(
     LaunchedEffect(available, gemmaInstalled) {
         if (available && !gemmaInstalled) modelStatus = model.status()
     }
+    LaunchedEffect(available, gemmaInstalled, gemmaDownload, downloadRefresh) {
+        if (!available || !gemma.supported || gemmaInstalled) return@LaunchedEffect
+        while (true) {
+            download = gemmaDownload.progress()
+            when (download.status) {
+                GemmaDownloadStatus.ACTIVE, GemmaDownloadStatus.WAITING -> delay(1_000)
+                GemmaDownloadStatus.COMPLETE -> {
+                    download = GemmaDownloadProgress(GemmaDownloadStatus.VERIFYING)
+                    gemmaInstalled = gemmaDownload.finish()
+                    download = GemmaDownloadProgress(
+                        if (gemmaInstalled) GemmaDownloadStatus.IDLE else GemmaDownloadStatus.FAILED,
+                    )
+                    break
+                }
+                else -> break
+            }
+        }
+    }
 
     fun startSpeech() {
-        if (listening || saving || importingGemma || analysisJob != null) return
+        if (listening || saving || analysisJob != null) return
         listening = true
         finishing = false
         error = null
@@ -154,21 +174,6 @@ internal fun CaptureSheet(
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startSpeech() else error = R.string.speech_permission
     }
-    val importGemma = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !importingGemma) {
-            importingGemma = true
-            modelNotice = null
-            scope.launch {
-                try {
-                    if (gemma.install(uri)) gemmaInstalled = true
-                    else modelNotice = R.string.capture_gemma_import_failed
-                } finally {
-                    importingGemma = false
-                }
-            }
-        }
-    }
-
     DisposableEffect(lifecycle, speech, model) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
@@ -204,7 +209,7 @@ internal fun CaptureSheet(
             Text(stringResource(R.string.capture_title), style = MaterialTheme.typography.titleLarge)
             if (available) {
                 OutlinedButton(
-                    enabled = !saving && !importingGemma && !analyzing && !(listening && finishing),
+                    enabled = !saving && !analyzing && !(listening && finishing),
                     onClick = {
                         when {
                             listening -> {
@@ -236,7 +241,6 @@ internal fun CaptureSheet(
                             Text(stringResource(R.string.capture_ai_skip))
                         }
                     }
-                    importingGemma -> Text(stringResource(R.string.capture_gemma_importing), style = MaterialTheme.typography.bodySmall)
                     gemmaInstalled -> Text(stringResource(R.string.capture_gemma_ready), style = MaterialTheme.typography.bodySmall)
                     preparingModel -> Text(stringResource(R.string.capture_ai_preparing), style = MaterialTheme.typography.bodySmall)
                     modelStatus == TransactionModelStatus.DOWNLOADABLE || modelStatus == TransactionModelStatus.DOWNLOADING -> {
@@ -261,10 +265,10 @@ internal fun CaptureSheet(
                     modelStatus == TransactionModelStatus.UNAVAILABLE && !gemma.supported ->
                         Text(stringResource(R.string.capture_ai_unavailable), style = MaterialTheme.typography.bodySmall)
                 }
-                if (gemma.supported && !importingGemma && !analyzing) {
+                if (gemma.supported) {
                     if (gemmaInstalled) {
-                        TextButton(enabled = editable, onClick = {
-                            importingGemma = true
+                        TextButton(enabled = editable && !changingDownload, onClick = {
+                            changingDownload = true
                             scope.launch {
                                 try {
                                     if (gemma.remove()) {
@@ -274,22 +278,53 @@ internal fun CaptureSheet(
                                         modelNotice = R.string.capture_gemma_remove_failed
                                     }
                                 } finally {
-                                    importingGemma = false
+                                    changingDownload = false
                                 }
                             }
                         }) { Text(stringResource(R.string.capture_gemma_remove)) }
                     } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(enabled = editable, onClick = {
-                                try {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GemmaTransactionModel.DOWNLOAD_URL)))
-                                } catch (_: ActivityNotFoundException) {
-                                    modelNotice = R.string.capture_gemma_download_failed
+                        when (download.status) {
+                            GemmaDownloadStatus.COMPLETE, GemmaDownloadStatus.VERIFYING ->
+                                Text(stringResource(R.string.capture_gemma_verifying), style = MaterialTheme.typography.bodySmall)
+                            GemmaDownloadStatus.ACTIVE, GemmaDownloadStatus.WAITING -> {
+                                val label = if (download.status == GemmaDownloadStatus.WAITING) {
+                                    stringResource(R.string.capture_gemma_waiting)
+                                } else {
+                                    stringResource(R.string.capture_gemma_progress, (download.fraction * 100).toInt())
                                 }
-                            }) { Text(stringResource(R.string.capture_gemma_download)) }
-                            TextButton(enabled = editable, onClick = {
-                                importGemma.launch(arrayOf("*/*"))
-                            }) { Text(stringResource(R.string.capture_gemma_import)) }
+                                Text(label, style = MaterialTheme.typography.bodySmall)
+                                LinearProgressIndicator(progress = { download.fraction }, modifier = Modifier.fillMaxWidth())
+                                TextButton(enabled = !changingDownload, onClick = {
+                                    changingDownload = true
+                                    scope.launch {
+                                        try {
+                                            if (gemmaDownload.cancel()) downloadRefresh++
+                                        } finally {
+                                            changingDownload = false
+                                        }
+                                    }
+                                }) { Text(stringResource(R.string.capture_gemma_cancel)) }
+                            }
+                            GemmaDownloadStatus.IDLE, GemmaDownloadStatus.FAILED -> {
+                                if (download.status == GemmaDownloadStatus.FAILED) {
+                                    Text(stringResource(R.string.capture_gemma_download_failed), style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(enabled = editable && !changingDownload, onClick = {
+                                    changingDownload = true
+                                    scope.launch {
+                                        try {
+                                            if (gemmaDownload.start()) {
+                                                download = GemmaDownloadProgress(GemmaDownloadStatus.ACTIVE)
+                                                downloadRefresh++
+                                            } else {
+                                                download = GemmaDownloadProgress(GemmaDownloadStatus.FAILED)
+                                            }
+                                        } finally {
+                                            changingDownload = false
+                                        }
+                                    }
+                                }) { Text(stringResource(R.string.capture_gemma_download)) }
+                            }
                         }
                     }
                 }

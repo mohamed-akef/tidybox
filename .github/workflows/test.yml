@@ -26,11 +26,11 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :androidApp:assembleDebug :androidApp:testDebugUnitTest --no-daemon
-      # The privacy claim, checked on every build: the APK must not request INTERNET.
+      # Download Manager needs the package permission. The app process denies direct sockets.
       - run: |
-          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/aapt2 | tail -1)
-          $AAPT dump permissions androidApp/build/outputs/apk/debug/androidApp-debug.apk | tee perms.txt
-          ! grep -q "android.permission.INTERNET" perms.txt
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print androidApp/build/outputs/apk/debug/androidApp-debug.apk |
+            python3 scripts/check-android-network-policy.py
       - uses: actions/upload-artifact@v4
         with:
           name: androidApp-debug.apk

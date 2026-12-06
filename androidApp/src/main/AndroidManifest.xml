@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No INTERNET. Microphone access is requested when the user starts on-device dictation. -->
+    <!-- Android's Download Manager requires INTERNET to enqueue the model URL. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- The ML Kit SDK adds this via DataTransport. AICore inference uses the system service. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
@@ -20,10 +18,26 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <processes>
+            <process>
+                <deny-permission android:name="android.permission.INTERNET" />
+            </process>
+            <process android:process=":model_download">
+                <allow-permission android:name="android.permission.INTERNET" />
+            </process>
+        </processes>
+
+        <provider
+            android:name=".GemmaDownloadProvider"
+            android:authorities="${applicationId}.gemma-download"
+            android:exported="false"
+            android:process=":model_download" />
 
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <uses-native-library android:name="libvndksupport.so" android:required="false" />

@@ -30,11 +30,11 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:assembleRelease --no-daemon
-      - name: privacy gate — no INTERNET permission
+      - name: verify app process network isolation
         run: |
-          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/aapt2 | tail -1)
-          $AAPT dump permissions androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk | tee perms.txt
-          ! grep -q "android.permission.INTERNET" perms.txt
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk |
+            python3 scripts/check-android-network-policy.py
       # Secrets are passed through env, never interpolated into the script. `${{ }}` substitutes
       # into the script TEXT before bash parses it, so a password containing a quote or `$(` would
       # be executed; and `--ks-pass pass:<literal>` would put the signing password in argv, where
