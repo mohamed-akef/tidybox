@@ -121,4 +121,8 @@
     <string name="speech_language_unavailable">Offline English speech is unavailable. Check the English speech pack on your phone or type the transaction below.</string>
     <string name="speech_no_match">No speech recognized. Try again or type the transaction below.</string>
     <string name="speech_failed">Couldn’t transcribe on this device. Try again or type the transaction below.</string>
+    <string name="removed">Transaction removed</string>
+    <string name="undo">Undo</string>
+    <string name="passphrase_hint">At least 8 characters</string>
+    <string name="capture_save_hint">Choose expense or income, then enter an amount and a 3-letter currency code.</string>
 </resources>

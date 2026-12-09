@@ -36,10 +36,18 @@ private val cache = HashMap<String, ImageVector>()
 /** Null for Uncategorized: the row shows the merchant's initial instead. */
 fun categoryIcon(category: String?): ImageVector? {
     val d = PATHS[category ?: return null] ?: return null
-    return cache.getOrPut(category) {
-        ImageVector.Builder(category, 24.dp, 24.dp, 960f, 960f).apply {
-            // Symbols use a 0,-960 origin; shift it back into the viewport.
-            group(translationY = 960f) { addPath(addPathNodes(d), fill = SolidColor(Color.Black)) }
-        }.build()
-    }
+    return cache.getOrPut(category) { symbol(category, d) }
+}
+
+private fun symbol(name: String, d: String) = ImageVector.Builder(name, 24.dp, 24.dp, 960f, 960f).apply {
+    // Symbols use a 0,-960 origin; shift it back into the viewport.
+    group(translationY = 960f) { addPath(addPathNodes(d), fill = SolidColor(Color.Black)) }
+}.build()
+
+// Same source and weight as the category set: mic and stop for voice capture.
+val MicIcon: ImageVector by lazy {
+    symbol("mic", "M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 480v-83q-92-13-157.5-78T203-479q-2-17 9-29t28-12q17 0 28.5 11.5T284-480q14 70 69.5 115T480-320q72 0 127-45.5T676-480q4-17 15.5-28.5T720-520q17 0 28 12t9 29q-14 91-79 157t-158 79v83q0 17-11.5 28.5T480-120q-17 0-28.5-11.5T440-160Zm40-320q17 0 28.5-11.5T520-520v-240q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760v240q0 17 11.5 28.5T480-480Z")
+}
+val StopIcon: ImageVector by lazy {
+    symbol("stop", "M320-360v-240q0-17 11.5-28.5T360-640h240q17 0 28.5 11.5T640-600v240q0 17-11.5 28.5T600-320H360q-17 0-28.5-11.5T320-360Z")
 }

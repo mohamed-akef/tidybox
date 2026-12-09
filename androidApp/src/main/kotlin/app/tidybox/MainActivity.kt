@@ -41,6 +41,21 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material.icons.filled.Lock
+import java.time.LocalDateTime
+import java.time.format.FormatStyle
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -164,14 +179,14 @@ private val NightMist = Color(0xFF232A2B)
 
 private val LightScheme = lightColorScheme(
     primary = Green, onPrimary = Color.White, primaryContainer = GreenSoft, onPrimaryContainer = Ink,
-    secondaryContainer = Mist, onSecondaryContainer = Ink, tertiary = Green,
+    secondaryContainer = GreenSoft, onSecondaryContainer = Ink, tertiary = Green,
     error = Brick, background = Paper, onBackground = Ink, surface = Paper, onSurface = Ink,
     surfaceVariant = Mist, onSurfaceVariant = Color(0xFF5B6660), outlineVariant = Mist,
     surfaceContainer = PaperRaised, surfaceContainerHigh = PaperRaised, surfaceContainerLow = PaperRaised,
 )
 private val DarkScheme = darkColorScheme(
     primary = Color(0xFF7FD1B4), onPrimary = Ink, primaryContainer = Color(0xFF1E4A3F), onPrimaryContainer = Color(0xFFD5EDE3),
-    secondaryContainer = NightMist, onSecondaryContainer = Color(0xFFE6EAE7), tertiary = Color(0xFF7FD1B4),
+    secondaryContainer = Color(0xFF1E4A3F), onSecondaryContainer = Color(0xFFD5EDE3), tertiary = Color(0xFF7FD1B4),
     error = Color(0xFFF0907A), background = Night, onBackground = Color(0xFFEDEFEE), surface = Night, onSurface = Color(0xFFEDEFEE),
     surfaceVariant = NightMist, onSurfaceVariant = Color(0xFFA5AFAA), outlineVariant = NightMist,
     surfaceContainer = NightRaised, surfaceContainerHigh = NightMist, surfaceContainerLow = NightRaised,
@@ -211,10 +226,19 @@ private val CATEGORY_COLOR = mapOf(
     "Cash" to Color(0xFF6B7280), "Finance" to Color(0xFF3B5BDB), "Food" to Color(0xFFE8590C), "Fuel" to Color(0xFF7A5230),
     "Government" to Color(0xFF495057), "Groceries" to Color(0xFF2F9E44), "Health" to Color(0xFFE03131), "Income" to Color(0xFF1E8E5A),
     "Other" to Color(0xFF868E96), "Services" to Color(0xFF0B7285), "Shopping" to Color(0xFFC2255C), "Software" to Color(0xFF6741D9),
-    "Telecom" to Color(0xFF1971C2), "Transfer" to Color(0xFF0CA678), "Transport" to Color(0xFFF08C00), "Travel" to Color(0xFF1098AD),
+    "Telecom" to Color(0xFF1971C2), "Transfer" to Color(0xFF0CA678), "Transport" to Color(0xFFB45309), "Travel" to Color(0xFF1098AD),
 )
 private val UNCATEGORIZED_COLOR = Color(0xFFADB5BD)
-private fun categoryColor(cat: String?) = CATEGORY_COLOR[cat] ?: UNCATEGORIZED_COLOR
+/** Dark mode lifts every hue toward white: the light-mode inks sank to 2:1 on Night. */
+@Composable
+@ReadOnlyComposable
+private fun categoryColor(cat: String?): Color {
+    val c = CATEGORY_COLOR[cat] ?: UNCATEGORIZED_COLOR
+    return if (isSystemInDarkTheme()) lerp(c, Color.White, 0.25f) else c
+}
+
+/** Signed amounts stay left-to-right inside Arabic text, so "−3,199.00" never renders as "3,199.00−". */
+private fun ltr(s: String) = "\u2066$s\u2069"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -263,7 +287,18 @@ private fun App() {
     fun allow(id: String) { Senders.set(ctx, Senders.get(ctx) + id); import(0) }
 
     picking?.let { t ->
-        TxSheet(t, onDismiss = { picking = null }, onChanged = { reload() })
+        TxSheet(t, onDismiss = { picking = null }, onChanged = { reload() }, onRemoved = { id ->
+            picking = null
+            reload()
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val undo = snackbar.showSnackbar(ctx.getString(R.string.removed), ctx.getString(R.string.undo), duration = SnackbarDuration.Long)
+                if (undo == SnackbarResult.ActionPerformed) {
+                    withContext(Dispatchers.IO) { Db.get(ctx).tidyBoxQueries.setHidden(0, id) }
+                    reload()
+                }
+            }
+        })
     }
     captureCurrency?.let { currency ->
         CaptureSheet(currency, onDismiss = { captureCurrency = null }, onSaved = {
@@ -275,6 +310,8 @@ private fun App() {
     }
 
     BackHandler(enabled = settings) { settings = false }
+    // The inbox leaves composition while Settings shows; this keeps its month, filter and scroll.
+    val saved = rememberSaveableStateHolder()
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, floatingActionButton = {
         if (!settings) {
             val label = stringResource(R.string.capture_title)
@@ -301,8 +338,10 @@ private fun App() {
         if (settings) Settings(Modifier.padding(pad).padding(horizontal = 20.dp), granted, status, ::import, onReload = ::reload)
         // Pull down = read the whole SMS inbox again and re-run the engine on anything unread.
         else PullToRefreshBox(isRefreshing = refreshing, onRefresh = { if (granted && !refreshing) import(0) }, modifier = Modifier.padding(pad)) {
-            Inbox(Modifier.padding(horizontal = 16.dp), granted, loaded, rows, status, seen, capturesSaved,
-                onAsk = { ask.launch(PERMS) }, onPick = { picking = it.id }, onAllow = ::allow)
+            saved.SaveableStateProvider("inbox") {
+                Inbox(Modifier.padding(horizontal = 16.dp), granted, loaded, rows, status, seen, capturesSaved,
+                    onAsk = { ask.launch(PERMS) }, onPick = { picking = it.id }, onAllow = ::allow)
+            }
         }
     }
 }
@@ -326,7 +365,7 @@ private fun RecentTx.time(): String = occurred_at?.drop(11)?.take(5)
 private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: List<RecentTx>, status: String, seen: List<String>, capturesSaved: Int, onAsk: () -> Unit, onPick: (RecentTx) -> Unit, onAllow: (String) -> Unit) {
     val uncategorized = stringResource(R.string.uncategorized)
     val today = LocalDate.now()
-    val dayFmt = DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.getDefault())
+    val dayFmt = DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMM"), Locale.getDefault())
     // One month on screen at a time, newest first; ‹ › in the summary move through history.
     val months = remember(rows) { rows.groupBy { it.month() }.toSortedMap(reverseOrder()) }
     val keys = months.keys.toList()
@@ -361,8 +400,10 @@ private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: L
         // Nothing until the first read finishes, so "no transactions" never flashes over real data.
         if (loaded && rows.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("📭", style = MaterialTheme.typography.displayMedium)
-                Text(stringResource(R.string.empty), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Text(stringResource(R.string.empty), Modifier.padding(top = 16.dp).widthIn(max = 320.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                 Text(status, style = MaterialTheme.typography.bodySmall)
                 if (seen.isNotEmpty()) {
                     Text(stringResource(R.string.scan_help), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
@@ -390,7 +431,7 @@ private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: L
                         Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp, bottom = 8.dp)) {
                             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val daySpent = dayTxs.filter { it.type in EXPENSE && it.currency == mainCurrency }.sumOf { it.amount }
-                            if (daySpent > 0 && mainCurrency != null) Text("−" + money(daySpent, mainCurrency), style = MaterialTheme.typography.labelLarge.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (daySpent > 0 && mainCurrency != null) Text(ltr("−" + money(daySpent, mainCurrency)), style = MaterialTheme.typography.labelLarge.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         // One surface per day, rows divided inside it: a ledger page, not a stack of cards.
                         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -431,7 +472,7 @@ private fun TxRow(t: RecentTx, uncategorized: String, mainCurrency: String?, onP
         supportingContent = { Text(listOfNotNull(category, payment, t.sender.takeIf { t.merchant == null && t.capture_source == null }, t.time()).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
-                Text(sign + money(t.amount, t.currency), style = MaterialTheme.typography.titleMedium.tabular, color = color)
+                Text(ltr(sign + money(t.amount, t.currency)), style = MaterialTheme.typography.titleMedium.tabular, color = color)
                 if (t.currency != mainCurrency) Text(t.currency, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -486,12 +527,13 @@ private fun MonthSummary(month: String, txs: List<RecentTx>, main: String, uncat
         // Spent owns the width; Received sits under it. Side by side, the two collided at large font scales.
         Text(stringResource(R.string.spent), Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Bottom) {
-            Text("−${money(spent, main)}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.displayMedium.tabular.copy(fontSize = 44.sp, lineHeight = 48.sp), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(ltr((if (spent > 0) "−" else "") + money(spent, main)), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.displayMedium.tabular.copy(fontSize = 44.sp, lineHeight = 48.sp),
+                color = if (spent > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(main, Modifier.padding(start = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.received), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("+${money(received, main)}", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium.tabular, color = MaterialTheme.colorScheme.tertiary)
+            Text(ltr((if (received > 0) "+" else "") + money(received, main)), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium.tabular, color = if (received > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (byCat.isNotEmpty()) {
             // The tidy box: spend as one bar, each category a segment in proportion.
@@ -537,7 +579,7 @@ private fun MonthSummary(month: String, txs: List<RecentTx>, main: String, uncat
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun TxSheet(txId: Long, onDismiss: () -> Unit, onChanged: () -> Unit) {
+private fun TxSheet(txId: Long, onDismiss: () -> Unit, onChanged: () -> Unit, onRemoved: (Long) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var t by remember { mutableStateOf<TxDetail?>(null) }
@@ -556,19 +598,28 @@ private fun TxSheet(txId: Long, onDismiss: () -> Unit, onChanged: () -> Unit) {
                 Avatar(d.category, name, size = 48)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(d.occurred_at, d.card_last4?.let { "•••• $it" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    // Bank dates arrive as "yyyy-MM-dd HH:mm" or just "yyyy-MM-dd"; show them the phone's way.
+                    val whenText = d.occurred_at?.let { s ->
+                        runCatching {
+                            if (s.length <= 10) LocalDate.parse(s).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                            else LocalDateTime.parse(s.take(16).replace(' ', 'T')).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+                        }.getOrDefault(s)
+                    }
+                        ?: Instant.ofEpochMilli(d.received_at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+                    Text(listOfNotNull(whenText, d.card_last4?.let { "••••\u00A0$it" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    (if (isExpense) "−" else if (isIncome) "+" else "") + money(d.amount, d.currency) + " " + d.currency,
-                    style = MaterialTheme.typography.titleMedium,
+                    ltr((if (isExpense) "−" else if (isIncome) "+" else "") + money(d.amount, d.currency) + " " + d.currency),
+                    Modifier.padding(start = 12.dp),
+                    style = MaterialTheme.typography.titleMedium.tabular,
                     color = if (isExpense) MaterialTheme.colorScheme.error else if (isIncome) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                 )
             }
 
             Text(stringResource(R.string.direction), Modifier.padding(top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = isExpense, onClick = { edit { it.tidyBoxQueries.setType(TxType.PURCHASE.name, d.id) } }, label = { Text(stringResource(R.string.expense)) })
-                FilterChip(selected = isIncome, onClick = { edit { it.tidyBoxQueries.setType(TxType.DEPOSIT.name, d.id) } }, label = { Text(stringResource(R.string.income)) })
+                FilterChip(selected = isExpense, onClick = { edit { it.tidyBoxQueries.setType(TxType.PURCHASE.name, d.id) } }, label = { Text(stringResource(R.string.expense)) }, leadingIcon = selectedCheck(isExpense))
+                FilterChip(selected = isIncome, onClick = { edit { it.tidyBoxQueries.setType(TxType.DEPOSIT.name, d.id) } }, label = { Text(stringResource(R.string.income)) }, leadingIcon = selectedCheck(isIncome))
             }
 
             Text(stringResource(R.string.category), Modifier.padding(top = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge)
@@ -594,11 +645,11 @@ private fun TxSheet(txId: Long, onDismiss: () -> Unit, onChanged: () -> Unit) {
                 Text(listOfNotNull(source, payment).joinToString(" · "), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodySmall)
             }
 
+            // Reversible: the inbox offers Undo in a snackbar, so no confirm dialog in the way.
             TextButton(onClick = {
                 scope.launch {
                     withContext(Dispatchers.IO) { Db.get(ctx).tidyBoxQueries.setHidden(1, d.id) }
-                    onChanged()
-                    onDismiss()
+                    onRemoved(d.id)
                 }
             }, Modifier.padding(top = 16.dp)) {
                 Text(stringResource(R.string.remove_transaction), color = MaterialTheme.colorScheme.error)
@@ -618,9 +669,20 @@ private fun openIssue(ctx: android.content.Context, title: String, body: String,
     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 }
 
+/** One settings topic: its title, then its controls on a raised page like the inbox's day groups. */
 @Composable
-private fun Section(title: String) =
-    Text(title, Modifier.padding(top = 28.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, Modifier.padding(start = 4.dp, top = 28.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+/** A text action that lines up with the copy above it; TextButton's own inset pushed it 12 dp in. */
+@Composable
+private fun Action(label: String, enabled: Boolean = true, onClick: () -> Unit) =
+    // Small radius: with no side padding, the default pill clipped the first glyph of a wrapped label.
+    TextButton(onClick, enabled = enabled, shape = RoundedCornerShape(4.dp), contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)) { Text(label) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -634,6 +696,7 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
     var passphrase by remember { mutableStateOf("") }
     var backupStatus by remember { mutableStateOf("") }
     var keepRaw by remember { mutableStateOf(KeepRaw.get(ctx)) }
+    var showSenders by rememberSaveable { mutableStateOf(false) }
     val now = System.currentTimeMillis()
     val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -680,87 +743,102 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
             onReload()
         }
     }
+    val help = MaterialTheme.typography.bodySmall
+    val helpColor = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 640.dp).imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-        Section(stringResource(R.string.senders_title))
-        Text(stringResource(R.string.senders_help), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth()) {
-            OutlinedTextField(newSender, { newSender = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.sender_add)) }, singleLine = true)
-            TextButton(enabled = newSender.isNotBlank(), onClick = { allow(newSender.trim()); newSender = "" }) { Text(stringResource(R.string.add)) }
-        }
-        TextButton(enabled = granted, onClick = { scope.launch { seen = withContext(Dispatchers.IO) { seenSenders(ctx) } } }) { Text(stringResource(R.string.scan_senders)) }
-        seen?.let { ids ->
-            Text(stringResource(if (ids.isEmpty()) R.string.scan_none else R.string.scan_help), style = MaterialTheme.typography.bodySmall)
-            FlowRow(Modifier.fillMaxWidth()) {
-                for (id in ids) TextButton(onClick = { allow(id) }) { Text("+ $id") }
+        Group(stringResource(R.string.senders_title)) {
+            Text(stringResource(R.string.senders_help), style = help, color = helpColor)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(newSender, { newSender = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.sender_add)) }, singleLine = true)
+                FilledTonalButton(enabled = newSender.isNotBlank(), onClick = { allow(newSender.trim()); newSender = "" }) { Text(stringResource(R.string.add)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Action(stringResource(R.string.scan_senders), enabled = granted) { scope.launch { seen = withContext(Dispatchers.IO) { seenSenders(ctx) } } }
+                // Collapsed by default: 20+ IDs would push every other setting off the screen.
+                Action(stringResource(if (showSenders) R.string.senders_hide else R.string.senders_show, senders.size)) { showSenders = !showSenders }
+            }
+            seen?.let { ids ->
+                Text(stringResource(if (ids.isEmpty()) R.string.scan_none else R.string.scan_help), style = help, color = helpColor)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (id in ids) AssistChip(onClick = { allow(id) }, label = { Text(id) }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+                }
+            }
+            if (showSenders) Column {
+                for ((i, s) in senders.withIndex()) {
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(s, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Action(stringResource(R.string.remove)) { Senders.set(ctx, Senders.get(ctx) - s); senders = Senders.get(ctx).sorted() }
+                    }
+                }
             }
         }
-        // Collapsed by default: 20+ IDs would push every other setting off the screen.
-        var showSenders by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { showSenders = !showSenders }) {
-            Text(stringResource(if (showSenders) R.string.senders_hide else R.string.senders_show, senders.size))
-        }
-        if (showSenders) for (s in senders) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Text(s, Modifier.weight(1f).padding(top = 12.dp))
-            TextButton(onClick = { Senders.set(ctx, Senders.get(ctx) - s); senders = Senders.get(ctx).sorted() }) { Text(stringResource(R.string.remove)) }
-        }
-        Section(stringResource(R.string.import_history))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((label, since) in listOf(R.string.range_1m to now - 30 * DAY, R.string.range_3m to now - 90 * DAY, R.string.range_12m to now - 365 * DAY, R.string.range_all to 0L)) {
-                OutlinedButton(enabled = granted, onClick = { onImport(since) }) { Text(stringResource(label)) }
+
+        Group(stringResource(R.string.import_history)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, since) in listOf(R.string.range_1m to now - 30 * DAY, R.string.range_3m to now - 90 * DAY, R.string.range_12m to now - 365 * DAY, R.string.range_all to 0L)) {
+                    OutlinedButton(enabled = granted, onClick = { onImport(since) }) { Text(stringResource(label)) }
+                }
             }
+            if (status.isNotEmpty()) Text(status, style = help, color = helpColor)
         }
-        Text(status, style = MaterialTheme.typography.bodySmall)
+
         val clipboard = LocalClipboardManager.current
         var copied by remember { mutableStateOf(false) }
-        Section(stringResource(R.string.improve_title))
-        Text(stringResource(R.string.unreadable_help), style = MaterialTheme.typography.bodySmall)
-        Row {
-            TextButton(onClick = {
-                scope.launch {
-                    val sample = withContext(Dispatchers.IO) { unreadableSample(Db.get(ctx), RulePacks.current(ctx)) }
-                    clipboard.setText(AnnotatedString(sample)); copied = sample.isNotEmpty()
+        Group(stringResource(R.string.improve_title)) {
+            Text(stringResource(R.string.unreadable_help), style = help, color = helpColor)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Action(stringResource(if (copied) R.string.copied else R.string.unreadable_copy)) {
+                    scope.launch {
+                        val sample = withContext(Dispatchers.IO) { unreadableSample(Db.get(ctx), RulePacks.current(ctx)) }
+                        clipboard.setText(AnnotatedString(sample)); copied = sample.isNotEmpty()
+                    }
                 }
-            }) { Text(stringResource(if (copied) R.string.copied else R.string.unreadable_copy)) }
-            TextButton(onClick = {
-                scope.launch {
-                    val sample = withContext(Dispatchers.IO) { unreadableSample(Db.get(ctx), RulePacks.current(ctx)) }
-                    openIssue(ctx, ctx.getString(R.string.issue_unreadable_title), "**Bank / sender ID:** \n\n**Country and language:** \n\n```\n$sample\n```", "templates")
+                Action(stringResource(R.string.open_issue)) {
+                    scope.launch {
+                        val sample = withContext(Dispatchers.IO) { unreadableSample(Db.get(ctx), RulePacks.current(ctx)) }
+                        openIssue(ctx, ctx.getString(R.string.issue_unreadable_title), "**Bank / sender ID:** \n\n**Country and language:** \n\n```\n$sample\n```", "templates")
+                    }
                 }
-            }) { Text(stringResource(R.string.open_issue)) }
+            }
         }
 
-        Section(stringResource(R.string.privacy_title))
-        Row(Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.keep_raw), Modifier.weight(1f).padding(top = 12.dp))
-            Switch(checked = keepRaw, onCheckedChange = { on ->
+        Group(stringResource(R.string.privacy_title)) {
+            // The whole row toggles: the label is the switch's name, not a separate tap target.
+            Row(Modifier.fillMaxWidth().toggleable(keepRaw, role = Role.Switch) { on ->
                 keepRaw = on
                 scope.launch { withContext(Dispatchers.IO) { KeepRaw.set(ctx, on, Db.get(ctx)) } }
-            })
-        }
-        Text(stringResource(R.string.keep_raw_help), style = MaterialTheme.typography.bodySmall)
-
-        Section(stringResource(R.string.backup_title))
-        Text(stringResource(R.string.backup_help), style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(passphrase, { passphrase = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.passphrase)) }, singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-        Row {
-            TextButton(enabled = passphrase.length >= 8, onClick = { exportTo.launch("tidybox-backup.tdb") }) { Text(stringResource(R.string.export)) }
-            TextButton(enabled = passphrase.length >= 8, onClick = { importFrom.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_file)) }
-            Text(backupStatus, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
-        }
-        if (!keepRaw) Text(stringResource(R.string.backup_without_raw), style = MaterialTheme.typography.bodySmall)
-
-        Section(stringResource(R.string.rulepack_title))
-        Text(stringResource(R.string.rulepack_help), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.rulepack_current, pack.name, pack.version), style = MaterialTheme.typography.bodySmall)
-        Row {
-            TextButton(onClick = { loadPack.launch(arrayOf("application/json", "*/*")) }) { Text(stringResource(R.string.rulepack_load)) }
-            TextButton(onClick = {
-                RulePacks.reset(ctx); pack = RulePacks.current(ctx)
-                scope.launch { withContext(Dispatchers.IO) { recategorizeAll(Db.get(ctx), pack); reparseUnread(Db.get(ctx), pack, KeepRaw.get(ctx)) }; onReload() }
-            }) { Text(stringResource(R.string.rulepack_reset)) }
-            Text(packStatus, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.keep_raw), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = keepRaw, onCheckedChange = null)
+            }
+            Text(stringResource(R.string.keep_raw_help), style = help, color = helpColor)
         }
 
+        Group(stringResource(R.string.backup_title)) {
+            Text(stringResource(R.string.backup_help), style = help, color = helpColor)
+            OutlinedTextField(passphrase, { passphrase = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.passphrase)) }, singleLine = true,
+                supportingText = { Text(stringResource(R.string.passphrase_hint)) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = passphrase.length >= 8, onClick = { exportTo.launch("tidybox-backup.tdb") }) { Text(stringResource(R.string.export)) }
+                OutlinedButton(enabled = passphrase.length >= 8, onClick = { importFrom.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_file)) }
+            }
+            if (backupStatus.isNotEmpty()) Text(backupStatus, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = help, color = helpColor)
+            if (!keepRaw) Text(stringResource(R.string.backup_without_raw), style = help, color = helpColor)
+        }
+
+        Group(stringResource(R.string.rulepack_title)) {
+            Text(stringResource(R.string.rulepack_help), style = help, color = helpColor)
+            Text(stringResource(R.string.rulepack_current, pack.name, pack.version), style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Action(stringResource(R.string.rulepack_load)) { loadPack.launch(arrayOf("application/json", "*/*")) }
+                Action(stringResource(R.string.rulepack_reset)) {
+                    RulePacks.reset(ctx); pack = RulePacks.current(ctx)
+                    scope.launch { withContext(Dispatchers.IO) { recategorizeAll(Db.get(ctx), pack); reparseUnread(Db.get(ctx), pack, KeepRaw.get(ctx)) }; onReload() }
+                }
+            }
+            if (packStatus.isNotEmpty()) Text(packStatus, style = help, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
