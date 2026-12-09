@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -183,6 +182,7 @@ private val LightScheme = lightColorScheme(
     error = Brick, background = Paper, onBackground = Ink, surface = Paper, onSurface = Ink,
     surfaceVariant = Mist, onSurfaceVariant = Color(0xFF5B6660), outlineVariant = Mist,
     surfaceContainer = PaperRaised, surfaceContainerHigh = PaperRaised, surfaceContainerLow = PaperRaised,
+    inverseSurface = Ink, inverseOnSurface = Paper, inversePrimary = Color(0xFF7FD1B4),
 )
 private val DarkScheme = darkColorScheme(
     primary = Color(0xFF7FD1B4), onPrimary = Ink, primaryContainer = Color(0xFF1E4A3F), onPrimaryContainer = Color(0xFFD5EDE3),
@@ -190,6 +190,7 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFF0907A), background = Night, onBackground = Color(0xFFEDEFEE), surface = Night, onSurface = Color(0xFFEDEFEE),
     surfaceVariant = NightMist, onSurfaceVariant = Color(0xFFA5AFAA), outlineVariant = NightMist,
     surfaceContainer = NightRaised, surfaceContainerHigh = NightMist, surfaceContainerLow = NightRaised,
+    inverseSurface = Color(0xFFEDEFEE), inverseOnSurface = Ink, inversePrimary = Green,
 )
 
 /** Money is set in tabular figures so columns of amounts line up. */
@@ -377,8 +378,11 @@ private fun Inbox(modifier: Modifier, granted: Boolean, loaded: Boolean, rows: L
     // Tap a category chip to see only that category; "" is the uncategorized bucket.
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    // Saveable so a trip to Settings (which re-enters this composable) doesn't replay the jump.
+    var handledSaves by rememberSaveable { mutableIntStateOf(capturesSaved) }
     LaunchedEffect(capturesSaved) {
-        if (capturesSaved > 0) {
+        if (capturesSaved != handledSaves) {
+            handledSaves = capturesSaved
             monthIdx = 0
             filter = null
             listState.scrollToItem(0)
@@ -804,13 +808,13 @@ private fun Settings(modifier: Modifier, granted: Boolean, status: String, onImp
         }
 
         Group(stringResource(R.string.privacy_title)) {
-            // The whole row toggles: the label is the switch's name, not a separate tap target.
-            Row(Modifier.fillMaxWidth().toggleable(keepRaw, role = Role.Switch) { on ->
-                keepRaw = on
-                scope.launch { withContext(Dispatchers.IO) { KeepRaw.set(ctx, on, Db.get(ctx)) } }
-            }, verticalAlignment = Alignment.CenterVertically) {
+            // Switch only, not the whole row: turning this off erases stored text at once.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.keep_raw), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(checked = keepRaw, onCheckedChange = null)
+                Switch(checked = keepRaw, onCheckedChange = { on ->
+                    keepRaw = on
+                    scope.launch { withContext(Dispatchers.IO) { KeepRaw.set(ctx, on, Db.get(ctx)) } }
+                })
             }
             Text(stringResource(R.string.keep_raw_help), style = help, color = helpColor)
         }

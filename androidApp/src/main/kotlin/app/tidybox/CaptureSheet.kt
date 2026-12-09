@@ -336,7 +336,7 @@ internal fun CaptureSheet(
                                             stringResource(R.string.capture_gemma_progress, (download.fraction * 100).toInt())
                                         }
                                         Text(label)
-                                        LinearProgressIndicator(progress = { download.fraction }, modifier = Modifier.fillMaxWidth())
+                                        LinearProgressIndicator(progress = { download.fraction }, modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainer)
                                         InlineAction(enabled = !changingDownload, onClick = {
                                             changingDownload = true
                                             scope.launch {
