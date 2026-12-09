@@ -4,6 +4,36 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -208,123 +238,139 @@ internal fun CaptureSheet(
         ) {
             Text(stringResource(R.string.capture_title), style = MaterialTheme.typography.titleLarge)
             if (available) {
-                OutlinedButton(
-                    enabled = !saving && !analyzing && !(listening && finishing),
-                    onClick = {
-                        when {
-                            listening -> {
-                                finishing = true
-                                speech.stop()
-                            }
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
-                                startSpeech()
-                            else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                ) {
-                    Text(stringResource(when {
-                        listening && finishing -> R.string.speech_processing
-                        listening -> R.string.speech_done
-                        else -> R.string.speech_start
-                    }))
-                }
-                Text(
-                    if (listening) stringResource(R.string.speech_listening)
-                    else transcript?.let { stringResource(R.string.speech_transcript, it) }
-                        ?: stringResource(R.string.speech_example, stringResource(R.string.speech_example_en)),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                when {
-                    analyzing -> {
-                        Text(stringResource(R.string.capture_ai_running), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { analysisJob?.cancel() }) {
-                            Text(stringResource(R.string.capture_ai_skip))
-                        }
-                    }
-                    gemmaInstalled -> Text(stringResource(R.string.capture_gemma_ready), style = MaterialTheme.typography.bodySmall)
-                    preparingModel -> Text(stringResource(R.string.capture_ai_preparing), style = MaterialTheme.typography.bodySmall)
-                    modelStatus == TransactionModelStatus.DOWNLOADABLE || modelStatus == TransactionModelStatus.DOWNLOADING -> {
-                        val downloadable = modelStatus == TransactionModelStatus.DOWNLOADABLE
-                        TextButton(enabled = editable, onClick = {
-                            preparingModel = true
-                            scope.launch {
-                                try {
-                                    if (downloadable && !model.download()) modelNotice = R.string.capture_ai_download_failed
-                                    else modelNotice = null
-                                    modelStatus = model.status()
-                                } finally {
-                                    preparingModel = false
-                                }
-                            }
-                        }) {
-                            Text(stringResource(if (downloadable) R.string.capture_ai_download else R.string.capture_ai_check_download))
-                        }
-                    }
-                    modelStatus == TransactionModelStatus.READY && transcript == null ->
-                        Text(stringResource(R.string.capture_ai_ready), style = MaterialTheme.typography.bodySmall)
-                    modelStatus == TransactionModelStatus.UNAVAILABLE && !gemma.supported ->
-                        Text(stringResource(R.string.capture_ai_unavailable), style = MaterialTheme.typography.bodySmall)
-                }
-                if (gemma.supported) {
-                    if (gemmaInstalled) {
-                        TextButton(enabled = editable && !changingDownload, onClick = {
-                            changingDownload = true
-                            scope.launch {
-                                try {
-                                    if (gemma.remove()) {
-                                        gemmaInstalled = false
-                                        modelNotice = null
-                                    } else {
-                                        modelNotice = R.string.capture_gemma_remove_failed
+                // Voice is the fast path, so it leads: one card holding the mic, what was heard, and the model's state.
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val micLabel = stringResource(when {
+                            listening && finishing -> R.string.speech_processing
+                            listening -> R.string.speech_done
+                            else -> R.string.speech_start
+                        })
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MicButton(
+                                listening = listening,
+                                label = micLabel,
+                                enabled = !saving && !analyzing && !(listening && finishing),
+                                onClick = {
+                                    when {
+                                        listening -> {
+                                            finishing = true
+                                            speech.stop()
+                                        }
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                                            startSpeech()
+                                        else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
                                     }
-                                } finally {
-                                    changingDownload = false
+                                },
+                            )
+                            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                                Text(micLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text(
+                                    if (listening) stringResource(R.string.speech_listening)
+                                    else transcript?.let { stringResource(R.string.speech_transcript, it) }
+                                        ?: stringResource(R.string.speech_example, stringResource(R.string.speech_example_en)),
+                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        // Status copy is muted through LocalContentColor, so action buttons keep their own colour.
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant, LocalTextStyle provides MaterialTheme.typography.bodySmall) {
+                        when {
+                            analyzing -> {
+                                Text(stringResource(R.string.capture_ai_running))
+                                InlineAction(onClick = { analysisJob?.cancel() }) {
+                                    Text(stringResource(R.string.capture_ai_skip))
                                 }
                             }
-                        }) { Text(stringResource(R.string.capture_gemma_remove)) }
-                    } else {
-                        when (download.status) {
-                            GemmaDownloadStatus.COMPLETE, GemmaDownloadStatus.VERIFYING ->
-                                Text(stringResource(R.string.capture_gemma_verifying), style = MaterialTheme.typography.bodySmall)
-                            GemmaDownloadStatus.ACTIVE, GemmaDownloadStatus.WAITING -> {
-                                val label = if (download.status == GemmaDownloadStatus.WAITING) {
-                                    stringResource(R.string.capture_gemma_waiting)
-                                } else {
-                                    stringResource(R.string.capture_gemma_progress, (download.fraction * 100).toInt())
-                                }
-                                Text(label, style = MaterialTheme.typography.bodySmall)
-                                LinearProgressIndicator(progress = { download.fraction }, modifier = Modifier.fillMaxWidth())
-                                TextButton(enabled = !changingDownload, onClick = {
-                                    changingDownload = true
+                            gemmaInstalled -> Text(stringResource(R.string.capture_gemma_ready))
+                            preparingModel -> Text(stringResource(R.string.capture_ai_preparing))
+                            modelStatus == TransactionModelStatus.DOWNLOADABLE || modelStatus == TransactionModelStatus.DOWNLOADING -> {
+                                val downloadable = modelStatus == TransactionModelStatus.DOWNLOADABLE
+                                InlineAction(enabled = editable, onClick = {
+                                    preparingModel = true
                                     scope.launch {
                                         try {
-                                            if (gemmaDownload.cancel()) downloadRefresh++
+                                            if (downloadable && !model.download()) modelNotice = R.string.capture_ai_download_failed
+                                            else modelNotice = null
+                                            modelStatus = model.status()
                                         } finally {
-                                            changingDownload = false
+                                            preparingModel = false
                                         }
                                     }
-                                }) { Text(stringResource(R.string.capture_gemma_cancel)) }
-                            }
-                            GemmaDownloadStatus.IDLE, GemmaDownloadStatus.FAILED -> {
-                                if (download.status == GemmaDownloadStatus.FAILED) {
-                                    Text(stringResource(R.string.capture_gemma_download_failed), style = MaterialTheme.typography.bodySmall)
+                                }) {
+                                    Text(stringResource(if (downloadable) R.string.capture_ai_download else R.string.capture_ai_check_download))
                                 }
-                                TextButton(enabled = editable && !changingDownload, onClick = {
+                            }
+                            modelStatus == TransactionModelStatus.READY && transcript == null ->
+                                Text(stringResource(R.string.capture_ai_ready))
+                            modelStatus == TransactionModelStatus.UNAVAILABLE && !gemma.supported ->
+                                Text(stringResource(R.string.capture_ai_unavailable))
+                        }
+                        if (gemma.supported) {
+                            if (gemmaInstalled) {
+                                InlineAction(enabled = editable && !changingDownload, onClick = {
                                     changingDownload = true
                                     scope.launch {
                                         try {
-                                            if (gemmaDownload.start()) {
-                                                download = GemmaDownloadProgress(GemmaDownloadStatus.ACTIVE)
-                                                downloadRefresh++
+                                            if (gemma.remove()) {
+                                                gemmaInstalled = false
+                                                modelNotice = null
                                             } else {
-                                                download = GemmaDownloadProgress(GemmaDownloadStatus.FAILED)
+                                                modelNotice = R.string.capture_gemma_remove_failed
                                             }
                                         } finally {
                                             changingDownload = false
                                         }
                                     }
-                                }) { Text(stringResource(R.string.capture_gemma_download)) }
+                                }) { Text(stringResource(R.string.capture_gemma_remove)) }
+                            } else {
+                                when (download.status) {
+                                    GemmaDownloadStatus.COMPLETE, GemmaDownloadStatus.VERIFYING ->
+                                        Text(stringResource(R.string.capture_gemma_verifying))
+                                    GemmaDownloadStatus.ACTIVE, GemmaDownloadStatus.WAITING -> {
+                                        val label = if (download.status == GemmaDownloadStatus.WAITING) {
+                                            stringResource(R.string.capture_gemma_waiting)
+                                        } else {
+                                            stringResource(R.string.capture_gemma_progress, (download.fraction * 100).toInt())
+                                        }
+                                        Text(label)
+                                        LinearProgressIndicator(progress = { download.fraction }, modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainer)
+                                        InlineAction(enabled = !changingDownload, onClick = {
+                                            changingDownload = true
+                                            scope.launch {
+                                                try {
+                                                    if (gemmaDownload.cancel()) downloadRefresh++
+                                                } finally {
+                                                    changingDownload = false
+                                                }
+                                            }
+                                        }) { Text(stringResource(R.string.capture_gemma_cancel)) }
+                                    }
+                                    GemmaDownloadStatus.IDLE, GemmaDownloadStatus.FAILED -> {
+                                        if (download.status == GemmaDownloadStatus.FAILED) {
+                                            Text(stringResource(R.string.capture_gemma_download_failed))
+                                        }
+                                        InlineAction(enabled = editable && !changingDownload, onClick = {
+                                            changingDownload = true
+                                            scope.launch {
+                                                try {
+                                                    if (gemmaDownload.start()) {
+                                                        download = GemmaDownloadProgress(GemmaDownloadStatus.ACTIVE)
+                                                        downloadRefresh++
+                                                    } else {
+                                                        download = GemmaDownloadProgress(GemmaDownloadStatus.FAILED)
+                                                    }
+                                                } finally {
+                                                    changingDownload = false
+                                                }
+                                            }
+                                        }) { Text(stringResource(R.string.capture_gemma_download)) }
+                                    }
+                                }
                             }
+                        }
                         }
                     }
                 }
@@ -342,12 +388,12 @@ internal fun CaptureSheet(
                     if (draft.type != TxType.PURCHASE) modelCategory = null
                     draft = draft.copy(type = TxType.PURCHASE)
                 },
-                    { Text(stringResource(R.string.expense)) }, enabled = editable)
+                    { Text(stringResource(R.string.expense)) }, enabled = editable, leadingIcon = selectedCheck(draft.type == TxType.PURCHASE))
                 FilterChip(draft.type == TxType.DEPOSIT, {
                     if (draft.type != TxType.DEPOSIT) modelCategory = null
                     draft = draft.copy(type = TxType.DEPOSIT)
                 },
-                    { Text(stringResource(R.string.income)) }, enabled = editable)
+                    { Text(stringResource(R.string.income)) }, enabled = editable, leadingIcon = selectedCheck(draft.type == TxType.DEPOSIT))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val invalidCurrency = draft.currency.isNotEmpty() && currencyCode(draft.currency) == null
@@ -355,6 +401,7 @@ internal fun CaptureSheet(
                     draft.currency.isNotEmpty() && !invalidCurrency && reviewed == null
                 OutlinedTextField(draft.amount, { draft = draft.copy(amount = it) }, Modifier.weight(1f), isError = invalidAmount,
                     enabled = editable, label = { Text(stringResource(R.string.capture_amount)) },
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                 OutlinedTextField(draft.currency, { if (it.length <= 3) draft = draft.copy(currency = it.uppercase(Locale.ROOT)) },
                     Modifier.weight(1f), enabled = editable, isError = invalidCurrency, label = { Text(stringResource(R.string.capture_currency)) },
@@ -366,6 +413,7 @@ internal fun CaptureSheet(
             }, Modifier.fillMaxWidth(),
                 enabled = editable, label = { Text(stringResource(R.string.capture_merchant)) }, singleLine = true)
             CaptureChoice(
+                category = categoryOverride ?: suggestedCategory,
                 label = stringResource(R.string.capture_category, categoryOverride ?: suggestedCategory ?: uncategorized),
                 enabled = editable,
             ) { close ->
@@ -384,11 +432,14 @@ internal fun CaptureSheet(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (method in PaymentMethod.entries) {
                     FilterChip(draft.payment == method, { draft = draft.copy(payment = method.takeUnless { it == draft.payment }) },
-                        { Text(stringResource(method.label)) }, enabled = editable)
+                        { Text(stringResource(method.label)) }, enabled = editable, leadingIcon = selectedCheck(draft.payment == method))
                 }
             }
+            if (editable && transcript == null && reviewed == null) {
+                Text(stringResource(R.string.capture_save_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 enabled = editable && reviewed != null,
                 onClick = {
                     if (saving || reviewed == null) return@Button
@@ -416,12 +467,52 @@ internal fun CaptureSheet(
 }
 
 @Composable
-private fun CaptureChoice(label: String, enabled: Boolean, options: @Composable (close: () -> Unit) -> Unit) {
+private fun CaptureChoice(category: String?, label: String, enabled: Boolean, options: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }, enabled = enabled) { Text(label) }
+        OutlinedButton(onClick = { open = true }, enabled = enabled) {
+            categoryIcon(category)?.let { Icon(it, null, Modifier.size(18.dp)) }
+            Text(label, Modifier.padding(horizontal = 8.dp))
+            Icon(Icons.Filled.ArrowDropDown, null)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options { open = false }
+        }
+    }
+}
+
+/** Material's selected-chip check: the state reads without relying on the fill colour. */
+internal fun selectedCheck(selected: Boolean): (@Composable () -> Unit)? =
+    if (selected) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null
+
+/** A text action flush with the copy above it. */
+@Composable
+private fun InlineAction(onClick: () -> Unit, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    TextButton(onClick, enabled = enabled, shape = RoundedCornerShape(4.dp), contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp), content = content)
+
+/**
+ * The record control. While listening it shows stop and a slow pulse; the pulse is skipped when
+ * the phone's animations are off.
+ */
+@Composable
+private fun MicButton(listening: Boolean, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val still = remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    val primary = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+        if (listening && !still) {
+            val pulse by rememberInfiniteTransition(label = "listen").animateFloat(
+                1f, 1.35f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse",
+            )
+            Box(Modifier.size(60.dp).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = 1.6f - pulse }.background(primary.copy(alpha = 0.3f), CircleShape))
+        }
+        Box(
+            Modifier.size(60.dp).clip(CircleShape).background(if (enabled) primary else primary.copy(alpha = 0.38f))
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (listening) StopIcon else MicIcon, contentDescription = null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

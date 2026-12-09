@@ -120,4 +120,8 @@
     <string name="speech_language_unavailable">التعرّف على الكلام بالإنجليزية دون اتصال غير متاح. تحقق من حزمة الإنجليزية على الهاتف أو اكتب المعاملة أدناه.</string>
     <string name="speech_no_match">لم يتم التعرّف على الكلام. حاول مجددًا أو اكتب المعاملة أدناه.</string>
     <string name="speech_failed">تعذّر تحويل الكلام إلى نص على هذا الجهاز. حاول مجددًا أو اكتب المعاملة أدناه.</string>
+    <string name="removed">أُزيلت المعاملة</string>
+    <string name="undo">تراجع</string>
+    <string name="passphrase_hint">8 أحرف على الأقل</string>
+    <string name="capture_save_hint">اختر مصروفًا أو دخلًا، ثم أدخل المبلغ ورمز العملة من 3 أحرف.</string>
 </resources>
